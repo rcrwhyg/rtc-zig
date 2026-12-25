@@ -23,7 +23,7 @@ jobs:
       matrix:
         os:
           - ubuntu-latest
-          - macos-15
+          - macos-15-intel
           - windows-latest
     steps:
       - name: Checkout
@@ -58,7 +58,7 @@ jobs:
           - os: ubuntu-latest
             target: aarch64-linux-android
             label: Android arm64
-          - os: macos-15
+          - os: macos-15-intel
             target: aarch64-ios
             label: iOS arm64
     steps:
