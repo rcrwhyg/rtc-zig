@@ -77,7 +77,7 @@ pub fn decodeAt(data: []const u8, index: usize) DecodeError!Unit {
         2 => std.unicode.utf8Decode2(data[index..][0..2].*) catch |err| return mapError(err),
         3 => std.unicode.utf8Decode3(data[index..][0..3].*) catch |err| return mapError(err),
         4 => std.unicode.utf8Decode4(data[index..][0..4].*) catch |err| return mapError(err),
-        else => unreachable,
+        else => return error.InvalidStart,
     };
     return .{ .offset = index, .cp = cp, .len = len };
 }
@@ -140,7 +140,7 @@ fn mapError(err: anyerror) DecodeError {
         error.Utf8OverlongEncoding => error.Overlong,
         error.Utf8EncodesSurrogateHalf => error.Surrogate,
         error.Utf8CodepointTooLarge => error.OutOfRange,
-        else => unreachable,
+        else => return error.InvalidContinuation,
     };
 }
 

@@ -77,6 +77,46 @@ pub fn run(ctx: Context) !void {
         },
     );
 
+    // --- OCSP basic responses signed by the issuer ------------------------
+    const good_ocsp_item = [_]x509.OcspSingleResponseInput{.{
+        .serial = leaf.serial,
+        .status = .good,
+        .this_update = "20250501000000Z",
+        .next_update = "20250701000000Z",
+    }};
+    const good_ocsp_der = try x509.buildBasicOcspResponse(gpa, root_key, root, .{
+        .produced_at = "20250501000000Z",
+        .responses = &good_ocsp_item,
+    });
+    defer gpa.free(good_ocsp_der);
+    var good_ocsp = try x509.parseOcspResponse(gpa, good_ocsp_der);
+    defer good_ocsp.deinit(gpa);
+    const good_status = try good_ocsp.verifyForCertificate(leaf, root, now);
+
+    const revoked_ocsp_item = [_]x509.OcspSingleResponseInput{.{
+        .serial = leaf.serial,
+        .status = .revoked,
+        .revocation_time = "20250520000000Z",
+        .this_update = "20250501000000Z",
+        .next_update = "20250701000000Z",
+    }};
+    const revoked_ocsp_der = try x509.buildBasicOcspResponse(gpa, root_key, root, .{
+        .produced_at = "20250501000000Z",
+        .responses = &revoked_ocsp_item,
+    });
+    defer gpa.free(revoked_ocsp_der);
+    var revoked_ocsp = try x509.parseOcspResponse(gpa, revoked_ocsp_der);
+    defer revoked_ocsp.deinit(gpa);
+    const revoked_status = try revoked_ocsp.verifyForCertificate(leaf, root, now);
+    try ctx.stdout.print(
+        "ocsp   : good={s}, revoked={s}, revocationTime={d}\n",
+        .{
+            ocspStatusText(good_status.status),
+            ocspStatusText(revoked_status.status),
+            revoked_status.revocation_time.?,
+        },
+    );
+
     // --- A DTLS Certificate message carries the whole chain --------------
     const parts = [_][]const u8{ leaf_der, root_der };
     const message = try dtls.buildCertificateMessage(gpa, &parts);
@@ -238,6 +278,76 @@ pub fn run(ctx: Context) !void {
     };
     try printResult(ctx, "CA without keyCertSign", validateChain(no_cert_sign_chain[0..], root));
 
+    // --- Name constraints: DNS, URI and IP subtrees -----------------------
+    const policy = x509.NameConstraintsInput{
+        .permitted = &.{
+            .{ .dns = "example.com" },
+            .{ .uri = ".example.com" },
+            .{ .ipv4 = .{
+                .network = .{ 192, 0, 2, 0 },
+                .mask = .{ 255, 255, 255, 0 },
+            } },
+            .{ .ipv6 = .{
+                .network = .{ 0x20, 0x01, 0x0d, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 },
+                .mask = .{ 0xff, 0xff, 0xff, 0xff, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 },
+            } },
+        },
+        .excluded = &.{
+            .{ .dns = "bad.example.com" },
+        },
+    };
+    const policy_ca_key = x509.EcdsaKeyPair.generate(ctx.io);
+    const policy_ca_der = try x509.buildSignedP256(gpa, policy_ca_key, root_key, .{
+        .issuer_common_name = "rtc-zig root",
+        .subject_common_name = "constrained ca",
+        .serial = &[_]u8{0x20},
+        .not_before = "250401000000Z",
+        .not_after = "250801000000Z",
+        .is_ca = true,
+        .path_len = 0,
+        .key_usage = x509.KeyUsage.key_cert_sign,
+        .name_constraints = policy,
+    });
+    defer gpa.free(policy_ca_der);
+    const policy_ca = try x509.parse(policy_ca_der);
+
+    const permitted_names = [_]x509.SubjectAltName{
+        .{ .dns = "www.example.com" },
+        .{ .uri = "https://api.example.com/v1" },
+        .{ .ipv4 = .{ 192, 0, 2, 9 } },
+        .{ .ipv6 = .{ 0x20, 0x01, 0x0d, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 9 } },
+    };
+    const permitted_leaf_der = try x509.buildSignedP256(gpa, leaf_key, policy_ca_key, .{
+        .issuer_common_name = "constrained ca",
+        .subject_common_name = "permitted leaf",
+        .serial = &[_]u8{0x21},
+        .not_before = "250401000000Z",
+        .not_after = "250801000000Z",
+        .subject_alt_names = &permitted_names,
+    });
+    defer gpa.free(permitted_leaf_der);
+    const permitted_leaf = try x509.parse(permitted_leaf_der);
+    try printResult(ctx, "name constraints: permitted names", validateChain(
+        &[_]x509.Certificate{ permitted_leaf, policy_ca, root },
+        root,
+    ));
+
+    const outside_names = [_]x509.SubjectAltName{.{ .dns = "www.other.test" }};
+    const outside_leaf_der = try x509.buildSignedP256(gpa, leaf_key, policy_ca_key, .{
+        .issuer_common_name = "constrained ca",
+        .subject_common_name = "outside leaf",
+        .serial = &[_]u8{0x22},
+        .not_before = "250401000000Z",
+        .not_after = "250801000000Z",
+        .subject_alt_names = &outside_names,
+    });
+    defer gpa.free(outside_leaf_der);
+    const outside_leaf = try x509.parse(outside_leaf_der);
+    try printResult(ctx, "name constraints: DNS outside subtree", validateChain(
+        &[_]x509.Certificate{ outside_leaf, policy_ca, root },
+        root,
+    ));
+
     // --- Revocation via CRL ----------------------------------------------
     const revoked_entries = [_]x509.CrlEntry{
         .{ .serial = &[_]u8{0x02}, .revocation_time = "250501000000Z" },
@@ -299,6 +409,11 @@ pub fn run(ctx: Context) !void {
     if (args.value(argv, "--out")) |prefix| {
         try writeDer(ctx, prefix, "root", root_der);
         try writeDer(ctx, prefix, "leaf", leaf_der);
+        try writeDer(ctx, prefix, "constrained-ca", policy_ca_der);
+        try writeDer(ctx, prefix, "permitted-leaf", permitted_leaf_der);
+        try writeDer(ctx, prefix, "outside-leaf", outside_leaf_der);
+        try writeDer(ctx, prefix, "ocsp-good", good_ocsp_der);
+        try writeDer(ctx, prefix, "ocsp-revoked", revoked_ocsp_der);
         try writeDer(ctx, prefix, "revoked", crl_der);
     }
 }
@@ -378,6 +493,14 @@ fn yesNo(value: bool) []const u8 {
     return if (value) "yes" else "no";
 }
 
+fn ocspStatusText(status: x509.OcspCertStatus) []const u8 {
+    return switch (status) {
+        .good => "good",
+        .revoked => "revoked",
+        .unknown => "unknown",
+    };
+}
+
 fn writeUsage(writer: *std.Io.Writer) !void {
     try writer.writeAll(
         \\Build a CA root and a leaf certificate, then validate the chain.
@@ -386,7 +509,7 @@ fn writeUsage(writer: *std.Io.Writer) !void {
         \\  rtc-zig run ch07/19_dtls_chain [options]
         \\
         \\Options:
-        \\  --out <prefix>   Write <prefix>-root.der and <prefix>-leaf.der
+        \\  --out <prefix>   Write root, leaf, constrained CA and CRL DER files
         \\
     );
 }

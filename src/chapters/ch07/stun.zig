@@ -1,4 +1,4 @@
-//! STUN message round trip (book ch07 / 7.3.1).
+//! STUN message round trip (TOC ch07 / 7.3.1).
 //!
 //! Builds a Binding Request, parses it, builds a Binding Success Response with
 //! an XOR-MAPPED-ADDRESS, then decodes the response. No network is used; the

@@ -106,7 +106,7 @@ pub fn run(ctx: Context) !void {
         .transaction_id = stale_tid,
         .local_ufrag = a_ufrag,
         .remote_ufrag = b_ufrag,
-        .local_priority = ice.candidatePriority(.host, 65535, 1),
+        .local_priority = try ice.candidatePriority(.host, 65535, 1),
         .role = .controlling,
         .tiebreaker = a_tiebreaker,
         .remote_password = b_password,
@@ -230,7 +230,7 @@ fn makeCandidate(gpa: std.mem.Allocator, address: stun.SocketAddress) !ice.Candi
         .foundation = try ice.computeFoundation(gpa, .host, .udp, address, null),
         .component = 1,
         .transport = .udp,
-        .priority = ice.candidatePriority(.host, 65535, 1),
+        .priority = try ice.candidatePriority(.host, 65535, 1),
         .address = address,
         .kind = .host,
     };

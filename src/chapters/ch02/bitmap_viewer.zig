@@ -1,4 +1,4 @@
-//! Bitmap viewer lesson (book ch02 / 2.1.3; upstream `ch02/01_BitmapViewer`).
+//! Bitmap viewer lesson (TOC ch02 / 2.1.3; upstream `ch02/01_BitmapViewer`).
 //!
 //! The C++ sample loads a BMP and blits it into a window. With no window and
 //! no GUI dependency, this lesson keeps the interesting half: parse the file,

@@ -1,4 +1,4 @@
-//! Pipeline backpressure and drop policies (book ch09 / 9.3).
+//! Pipeline backpressure and drop policies (TOC ch09 / 9.2, project model).
 //!
 //! A 60 fps producer feeds a 20 fps consumer through a four-slot channel.
 //! Three policies are compared: block (backpressure), drop-oldest (keep fresh

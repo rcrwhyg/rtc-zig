@@ -1,4 +1,4 @@
-//! Capture device enumeration (book ch02 / 2.2, upstream
+//! Capture device enumeration (TOC ch02 / 2.2, upstream
 //! `ch02/02_CaptureDevice`).
 //!
 //! Upstream lists devices through DirectShow and opens a settings dialog. This

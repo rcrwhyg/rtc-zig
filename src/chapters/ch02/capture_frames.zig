@@ -1,4 +1,4 @@
-//! Capture frames for a few seconds (book ch02 / 2.3-2.4, upstream
+//! Capture frames for a few seconds (TOC ch02 / 2.3-2.4, upstream
 //! `ch02/03_DSCapture` and `04_DSCapture`).
 //!
 //! Upstream builds a DirectShow graph, gets YUY2 frames, converts them to

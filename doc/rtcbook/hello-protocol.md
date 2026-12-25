@@ -41,7 +41,7 @@ const payload = try reader.readSlice(len);
 
 `DGrowBuffer::AddStringA` / `AddBuffer` 直接 `memcpy` 本机 `int`，不调用 `Swap32`；`DReadBuffer::ReadStringA` / `ReadBuffer` 也按本机序读取。
 
-在书籍使用的 x86/x64 平台上，这意味着：
+在随书 C++ 示例常见的 x86/x64 平台上，这意味着：
 
 | 字段 | 字节序 | 依据 |
 |------|--------|------|

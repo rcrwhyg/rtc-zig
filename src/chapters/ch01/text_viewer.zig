@@ -1,4 +1,4 @@
-//! Text viewer lesson (book ch01 / 1.3.3; upstream `ch01/02_TextViewer`).
+//! Text viewer lesson (TOC ch01 / 1.3.3; upstream `ch01/02_TextViewer`).
 //!
 //! The C++ sample is a Win32 dialog that converts the same text between ANSI
 //! (GBK), UTF-16LE and UTF-8 and shows the hex of each. This port keeps the

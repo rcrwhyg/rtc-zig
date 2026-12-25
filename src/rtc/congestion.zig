@@ -7,7 +7,7 @@
 //! a media-time window instead of running a trendline filter, and it exposes
 //! every decision so lessons can inspect it.
 //!
-//! `observationsFromTwcc` bridges chapter 7's RTCP feedback to these
+//! `observationsFromTwcc` bridges the TOC ch7 RTCP feedback module to these
 //! estimators.
 
 const std = @import("std");

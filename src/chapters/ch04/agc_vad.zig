@@ -1,4 +1,7 @@
-//! AGC and VAD on a synthetic signal (book ch05 / 5.4-5.5).
+//! AGC and VAD on a synthetic signal.
+//!
+//! Provenance: toc-topic (4.4.2 AGC and 4.4.4 VAD) + project-original
+//! teaching models.
 //!
 //! The signal repeats four 0.5 s segments: very quiet, loud, silence, medium.
 //! The VAD sees the original block; the AGC then scales it in place. Printing
@@ -8,8 +11,8 @@
 //!   * VAD is active for loud/medium, inactive for quiet and silence, with a
 //!     short hangover after each active block.
 //!
-//!   rtc-zig run ch04/06_agc_vad
-//!   rtc-zig run ch04/06_agc_vad -- --seconds 4 --target 0.1 --attack 0.5
+//!   rtc-zig run ch04/04_agc_vad
+//!   rtc-zig run ch04/04_agc_vad -- --seconds 4 --target 0.1 --attack 0.5
 
 const std = @import("std");
 const Context = @import("../context.zig").Context;
@@ -202,7 +205,7 @@ fn writeUsage(writer: *std.Io.Writer) !void {
         \\Run AGC and VAD over quiet/loud/silence/medium segments.
         \\
         \\Usage:
-        \\  rtc-zig run ch04/06_agc_vad [options]
+        \\  rtc-zig run ch04/04_agc_vad [options]
         \\
         \\Options:
         \\  --seconds <n>      Duration (default 2; the pattern repeats every 2 s)

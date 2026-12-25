@@ -1,6 +1,6 @@
 // Live HelloRTC interop: upstream C++ client <-> Zig server.
 //
-// The book's chapter 1 applications are WTL GUI programs, so they cannot run
+// The upstream chapter 1 applications are WTL GUI programs, so they cannot run
 // headless. This harness keeps the *upstream wire-format code* and replaces
 // only the window with a console:
 //

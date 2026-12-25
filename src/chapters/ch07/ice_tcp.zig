@@ -202,7 +202,7 @@ fn makeTcpCandidate(
         .foundation = try ice.computeFoundation(gpa, .host, .tcp, address, null),
         .component = 1,
         .transport = .tcp,
-        .priority = ice.candidatePriority(.host, local_preference, 1),
+        .priority = try ice.candidatePriority(.host, local_preference, 1),
         .address = address,
         .kind = .host,
         .tcp_type = tcp_type,
@@ -258,6 +258,6 @@ fn writeUsage(writer: *std.Io.Writer) !void {
 }
 
 test "RFC 6544 example priorities are reproduced" {
-    try std.testing.expectEqual(@as(u32, 2128609279), ice.candidatePriority(.host, active_local_preference, 1));
-    try std.testing.expectEqual(@as(u32, 2124414975), ice.candidatePriority(.host, passive_local_preference, 1));
+    try std.testing.expectEqual(@as(u32, 2128609279), try ice.candidatePriority(.host, active_local_preference, 1));
+    try std.testing.expectEqual(@as(u32, 2124414975), try ice.candidatePriority(.host, passive_local_preference, 1));
 }

@@ -7,7 +7,7 @@
 //!
 //! Scope: enough to walk a file, list its streams, and locate video frames.
 //! No decode: the sample video stream is H.264, so frames come out as NAL
-//! units. Decoding belongs to chapter 6.
+//! units. Decoding belongs to the codec lessons.
 //!
 //! Both `idx1` and the `movi` walk are supported. The index is preferred
 //! because it carries key-frame flags, and its offsets are relative to the

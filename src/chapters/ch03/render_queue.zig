@@ -1,4 +1,4 @@
-//! Render queue lesson (book ch03 / 3.1; upstream `ch03/01_RenderQueue`).
+//! Render queue lesson (TOC ch03 / 3.1; upstream `ch03/01_RenderQueue`).
 //!
 //! The C++ sample pushes decoded frames into a queue and a render thread draws
 //! them into a window. There is no window here, so the lesson keeps the part

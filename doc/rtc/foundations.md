@@ -1,6 +1,7 @@
 # 第 1 章基础知识：信息、文本与传输
 
-对应书籍 1.1-1.4，以及上游 `ch01/`、`Common/Base/`、`Common/Net/`、`Common/Protocol/`。
+覆盖书籍目录 1.1-1.4 主题，并参考上游 `ch01/`、`Common/Base/`、`Common/Net/`
+和 `Common/Protocol/` 的可观察行为。
 
 ## 1. 一切皆比特
 
@@ -59,7 +60,7 @@ const b64 = std.base64.standard.Encoder.encode(&buf, bytes);
 |------|------|----------|
 | raw | `48656C6C6F` | `DBuffer::ToHexString` |
 | list | `48 65 6C 6C 6F ` 每行 16 字节 | `DBuffer::ToHexList` |
-| xxd | 偏移 + 分组十六进制 + ASCII 列 | 书中截图 / `xxd` 工具 |
+| xxd | 偏移 + 分组十六进制 + ASCII 列 | `xxd` 工具常用布局 |
 
 `xxd` 布局值得记住，因为它是排查二进制问题的事实标准：
 

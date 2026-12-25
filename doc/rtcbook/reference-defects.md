@@ -1,8 +1,8 @@
 # 参考仓库缺陷与移植偏差登记
 
-> 目的：在“忠实移植”阶段，把上游 C++ 的行为（包括错误）逐项记录、复现并留下证据；等全部章节移植完成后，再做一次集中的“准确性修复”，而不是在移植过程中悄悄改变行为。
+> 目的：对上游有对应工程的模块，先把 C++ 的行为（包括错误）逐项记录、复现并留下证据；兼容路径稳定后，再通过新 API 或显式开关做准确性修复。
 >
-> 最后更新：2026-10-25
+> 最后更新：2026-12-25
 > 相关：[`chapter-map.md`](chapter-map.md)、[`../status.md`](../status.md)、[`../rtc/video.md`](../rtc/video.md)
 >
 > 本文中的 `davidapp/rtcbook/...` 是外部 GitHub 仓库
@@ -15,7 +15,7 @@
 2. **每项都要有证据**：文件与行号、公式、实测数字、可复现命令。
 3. **修复必须显式**：通过新 API、新模式或版本化行为引入；不静默改变已有路径。
 4. **兼容基准不追认实现**：`src/video/color_vectors.txt` 等向量由上游 C++ 执行生成，不能为了通过测试而从 Zig 重新生成。
-5. **修复放在移植完成之后**：见第 4 节。
+5. **修复必须保留兼容证据**：见第 4 节；不要用修复后的结果覆盖 legacy 基准。
 
 ## 1. 状态与严重度
 
@@ -24,7 +24,7 @@
 | `matched` | Zig 复现上游行为（包括缺陷） |
 | `diverged` | Zig 有意不同，已记录 |
 | `latent` | 上游有缺陷，但当前调用路径不会触发 |
-| `deferred` | 确认需要修复，等到移植完成后处理 |
+| `deferred` | 确认需要修复，但必须等兼容路径和回归基准稳定后处理 |
 
 | 严重度 | 含义 |
 |--------|------|
@@ -321,7 +321,7 @@ std::map<DHandle, DMsgQueue*> g_id2q;
 2. **颜色**：
    - 新增 `bt709_exact`（以及需要的 `bt601_exact`，如果发现 601 也有可见误差）；
    - 用实数矩阵/独立工具生成 exact 向量；
-   - 新管线默认 exact，legacy 保留用于书中对比；
+   - 新管线默认 exact，legacy 保留用于兼容对比；
    - 删除或降级临时扩展（例如当前 `bt709_full` 的定位要重新评估）。
 3. **协议/文本**：
    - 保持 UTF-8 严格校验与有界读取；
@@ -354,7 +354,7 @@ grep -c '^' src/video/color_vectors.txt
 
 当前状态（2026-10-25）：
 
-- `zig build test --summary all`：392/392 通过；
+- `zig build test --summary all`：400/400 通过；
 - 850 条上游颜色向量逐字节一致（legacy 路径未改动）；
 - 1372 条独立 exact 颜色向量逐字节一致（4 组 × 343：`fwd709`、`fwd601`、`bgr709`、`bgr601`）；
 - 本文件登记 11 项：4 项 S1 中 `U-COLOR-709-B` 已修复，`U-NET-COUNTER`/`U-UTF8-BOUNDS`/`U-READBUFFER-BOUNDS` 为有意的安全偏差；`U-COLOR-709-G`、`U-HEX-NEWLINE`、`U-SERVER-SEND-QUEUE` 已修复；其余为 S2/S3 或有意偏差。
@@ -369,21 +369,23 @@ grep -c '^' src/video/color_vectors.txt
 | `U-NET-COUNTER` | 保持从 1 开始的确定初值 | 既有测试 |
 | UTF-8、读取边界、全局消息队列、BGR 命名 | 保持有意偏差 | 既有测试 |
 
-## 6. 无上游参考的实现（不是偏差）
+## 6. 无上游源码参考的项目原创实现
 
-以下代码在上游没有对应实现，不能用 850 条颜色向量或协议向量对照。它们不是“上游错误”，但也不应被当作兼容行为永久保留；移植完成后应按标准或书中定义重新评估。
+以下代码在上游没有对应实现，不能用 850 条颜色向量或协议向量对照。它们不是“上游
+错误”，也不是“书中算法复现”。目录标题只用于选择学习主题；具体算法均为项目原创，
+除非以后在 [`evidence-policy.md`](evidence-policy.md) 中登记了可核对的正文依据。
 
-| 模块 | 依据 | 验证 |
+| 模块 | 项目来源与实现选择 | 验证 |
 |------|------|------|
-| `audio/aec.zig` | 书中 5.1 NLMS 概念 | 合成回声稳态 ERLE 18.6 dB；双讲冻结 1.03 s |
-| `audio/ans.zig` + `fft.zig` | 书中 5.3 谱减法 | 噪声尾部 −18.2 dB；单位增益可重建 |
+| `audio/aec.zig` | 目录主题 4.4.1（AEC）+ 项目原创 NLMS 选择 | 合成回声稳态 ERLE 18.6 dB；双讲冻结 1.03 s |
+| `audio/ans.zig` + `fft.zig` | 目录主题 4.4.3（ANS）+ 项目原创谱减法选择 | 噪声尾部 −18.2 dB；单位增益可重建 |
 | `Matrix.bt709_full` / RGB→YUV BT.709 | 标准 BT.709 矩阵 | 黑/白精确；原色往返 ≤3 级 |
-| `file/jpeg.zig` | 书中 6.2 JPEG 流程 | ffmpeg 4:4:4 对照最大差 3；4:2:0 纯红 (254,0,0) |
+| `file/jpeg.zig` | 目录主题 6.2（JPEG）+ ITU-T T.81 基线选择 | ffmpeg 4:4:4 对照最大差 3；4:2:0 纯红 (254,0,0) |
 | `file/mp4.zig` | ISO/IEC 14496-12 | 10 帧 avc1 样本，偏移与时长全部一致 |
 | `codec/deflate.zig` | `std.compress.flate` | Python zlib/gzip 双向解压；64 KiB → 2,166 B |
-| `rtc/sdp.zig` | RFC 4566 / 书中 7.2 | Offer/Answer 交集；Opus/PCMU/H264 |
-| `rtc/stun.zig` | RFC 5389 / 书中 7.3 | 40 B 请求 / 44 B 响应；XOR-MAPPED-ADDRESS |
-| `rtc/rtp.zig`、`rtcp.zig` | RFC 3550 / 书中 7.4 | 45 B RTP；76 B RTCP compound |
+| `rtc/sdp.zig` | 目录主题 7.2.1 + RFC 4566 | Offer/Answer 交集；Opus/PCMU/H264 |
+| `rtc/stun.zig` | 目录主题 7.3.1 + RFC 5389 | 40 B 请求 / 44 B 响应；XOR-MAPPED-ADDRESS |
+| `rtc/rtp.zig`、`rtcp.zig` | 目录主题 7.4.1/7.4.2 + RFC 3550 | 45 B RTP；76 B RTCP compound |
 | `rtc/rtcp_fb.zig` | RFC 4585 / 5104、TWCC 与 REMB draft | NACK/PLI/FIR/REMB/TWCC 往返；224 B compound |
 | `rtc/x509.zig` | RFC 5280（最小子集） | 自签名 P-256 证书的生成/解析/验证；OpenSSL `x509 -inform DER` 可解析 |
 | `rtc/dtls.zig` | RFC 6347 / 5288 / 4492、TLS 1.2 PRF | RFC 7748 X25519；Python PRF；Node AES-GCM；61 B Finished；分片/重传单测；ECDSA SKE 与 CertificateVerify 签名/篡改拒绝 |
@@ -393,9 +395,9 @@ grep -c '^' src/video/color_vectors.txt
 | `rtc/sctp.zig` | RFC 4960 / 8261 / 8832 | CRC-32c 检查值；分片/重组；gap SACK 往返 |
 | `rtc/congestion.zig` | GCC 结构（简化斜率） | 模拟链路收敛；TWCC 桥接 |
 | `rtc/pacer.zig` | 漏桶 | 1 Mbit/s 下 1200 B 包间隔 9.6 ms |
-| `rtc/jitter_buffer.zig` | 书中 8.3 | 固定 vs 自适应对比；迟到/空洞计数 |
-| `rtc/recovery.zig` | 书中 8.4 | 均匀/突发丢包下的残留与开销 |
-| `rtc/pipeline.zig` | 书中 9.3 | 三种丢弃策略的延迟与投递对比 |
-| `rtc/metrics.zig` | 书中 10.1/10.2 | Python 向量的 PSNR/SSIM；会话指标 |
+| `rtc/jitter_buffer.zig` | 目录主题 8.3 + 项目原创调度表模型 | 固定 vs 自适应对比；迟到/空洞计数 |
+| `rtc/recovery.zig` | 目录主题 8.4 + 项目原创 NACK/4+1 XOR FEC | 均匀/突发丢包下的残留与开销 |
+| `rtc/pipeline.zig` | 目录主题 9.2 + 项目原创同步有界模型 | 三种丢弃策略的延迟与投递对比 |
+| `rtc/metrics.zig` | 目录主题 10.1/10.2 + 项目原创指标模型 | Python 向量的 PSNR/SSIM；会话指标 |
 
-这些模块的“正确性”来自独立推导和合成实验，而不是上游逐字节对照。移植完成后的准确性修复阶段应决定：保留为正式 API、合并进 exact 路径，或删除。
+这些模块的“正确性”来自独立推导和合成实验，而不是上游逐字节对照。后续准确性阶段应决定：保留为正式 API、合并进 exact 路径，或删除。

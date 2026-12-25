@@ -1,4 +1,4 @@
-//! WAV inspection and a generated PCM round trip (book ch04 / 4.1-4.2).
+//! WAV inspection and a generated PCM round trip (TOC ch04 / 4.1.3).
 //!
 //! Upstream has no WAV code or sample file, so the lesson can do two things:
 //!

@@ -1,4 +1,4 @@
-//! Deflate / zlib / gzip round trip (book ch06 / 6.1).
+//! Deflate / zlib / gzip round trip (TOC ch06 / 6.1).
 //!
 //! Wraps `std.compress.flate` and measures the container overhead and
 //! compression ratio. The compressed bytes are not expected to match zlib byte

@@ -1,4 +1,8 @@
-//! Mix two tones, resample, and write WAVs (book ch04 / 4.3, ch05 / 5.1).
+//! Mix two tones, resample, and write WAVs.
+//!
+//! Provenance: toc-topic (5.3.1 mixing/equalization and 5.3.2 resampling) +
+//! project-original. This is not a reproduction of book prose or a specific
+//! algorithm from the book.
 //!
 //! This combines the audio building blocks: generate 440 Hz and 660 Hz, add
 //! them with per-input gain, low-pass-free downsample by linear interpolation,
@@ -9,9 +13,9 @@
 //!     clamps and the statistics count as clipped samples;
 //!   * resampling preserves duration while the frame count changes.
 //!
-//!   rtc-zig run ch04/02_mix_resample
-//!   rtc-zig run ch04/02_mix_resample -- --gain-a 1.5 --gain-b 1.5 --amplitude 0.8
-//!   rtc-zig run ch04/02_mix_resample -- --dst-rate 8000 --freq-b 3000
+//!   rtc-zig run ch05/03_mix_resample
+//!   rtc-zig run ch05/03_mix_resample -- --gain-a 1.5 --gain-b 1.5 --amplitude 0.8
+//!   rtc-zig run ch05/03_mix_resample -- --dst-rate 8000 --freq-b 3000
 
 const std = @import("std");
 const Context = @import("../context.zig").Context;
@@ -202,7 +206,7 @@ fn writeUsage(writer: *std.Io.Writer) !void {
         \\Mix two sine waves, resample linearly, and write both stages as WAV.
         \\
         \\Usage:
-        \\  rtc-zig run ch04/02_mix_resample [options]
+        \\  rtc-zig run ch05/03_mix_resample [options]
         \\
         \\Options:
         \\  --seconds <n>     Duration (default 1)

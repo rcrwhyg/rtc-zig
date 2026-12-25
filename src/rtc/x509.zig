@@ -9,11 +9,14 @@
 //!   - ECDSA-with-SHA256 signature verification, self-signed or issued;
 //!   - leaf-to-root chain walking with validity, CA, key usage, path length,
 //!     name and signature checks;
-//!   - certificate revocation lists: parse, sign, verify and check serials.
+//!   - certificate revocation lists: parse, sign, verify and check serials;
+//!   - basic OCSP responses: CertID, status, freshness, issuer signature.
 //!
-//! Not implemented: name constraints, OCSP, indirect/delta CRLs, IPv6 SAN
-//! matching, other curves, and signature algorithms other than ECDSA P-256.
-//! The name chain is compared by common name, not by full DER Name equality.
+//! Name constraints support dNSName, URI host and iPAddress subtrees. Other
+//! curves, signature algorithms, directoryName constraints, delegated OCSP
+//! responder authorization, OCSP nonce processing and indirect/delta CRLs are
+//! not implemented. The issuer/subject name chain is still compared by common
+//! name, not by full DER Name equality.
 
 const std = @import("std");
 
@@ -36,6 +39,17 @@ const oid_prime256v1 = [_]u8{ 0x2A, 0x86, 0x48, 0xCE, 0x3D, 0x03, 0x01, 0x07 }; 
 const oid_basic_constraints = [_]u8{ 0x55, 0x1D, 0x13 }; // 2.5.29.19
 const oid_key_usage = [_]u8{ 0x55, 0x1D, 0x0F }; // 2.5.29.15
 const oid_subject_alt_name = [_]u8{ 0x55, 0x1D, 0x11 }; // 2.5.29.17
+const oid_name_constraints = [_]u8{ 0x55, 0x1D, 0x1E }; // 2.5.29.30
+const oid_sha1 = [_]u8{ 0x2B, 0x0E, 0x03, 0x02, 0x1A }; // 1.3.14.3.2.26
+const oid_sha256 = [_]u8{ 0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x02, 0x01 }; // 2.16.840.1.101.3.4.2.1
+const oid_ocsp_basic = [_]u8{ 0x2B, 0x06, 0x01, 0x05, 0x05, 0x07, 0x30, 0x01, 0x01 }; // 1.3.6.1.5.5.7.48.1.1
+
+const sha1_alg_der = [_]u8{
+    0x30, 0x09, 0x06, 0x05, 0x2B, 0x0E, 0x03, 0x02, 0x1A, 0x05, 0x00,
+};
+const sha256_alg_der = [_]u8{
+    0x30, 0x0D, 0x06, 0x09, 0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x02, 0x01, 0x05, 0x00,
+};
 
 const sig_alg_der = [_]u8{
     0x30, 0x0A, // SEQUENCE, 10 bytes
@@ -69,6 +83,14 @@ pub const KeyUsage = struct {
     pub const decipher_only: u16 = 1 << 8;
 };
 
+/// Borrowed `GeneralSubtrees` content from a nameConstraints extension.
+pub const NameConstraints = struct {
+    /// Concatenated `GeneralSubtree` SEQUENCEs; empty when the field is absent.
+    permitted_subtrees: []const u8 = &.{},
+    /// Concatenated `GeneralSubtree` SEQUENCEs; empty when the field is absent.
+    excluded_subtrees: []const u8 = &.{},
+};
+
 pub const Certificate = struct {
     /// Exact DER bytes of TBSCertificate, including its tag and length. This is
     /// what the signature covers.
@@ -80,6 +102,12 @@ pub const Certificate = struct {
     common_name: []const u8,
     /// Issuer CN, empty when the issuer has no CN attribute.
     issuer_common_name: []const u8,
+    /// Full DER issuer Name TLV, borrowed from the certificate input.
+    issuer_name: []const u8,
+    /// Full DER subject Name TLV, borrowed from the certificate input.
+    subject_name: []const u8,
+    /// SubjectPublicKey BIT STRING contents without the unused-bits octet.
+    public_key_bits: []const u8,
     /// DER INTEGER value of the serial number (no tag or length).
     serial: []const u8,
     validity: Validity,
@@ -92,6 +120,8 @@ pub const Certificate = struct {
     /// Content of the `subjectAltName` SEQUENCE (GeneralName TLVs); empty when
     /// the extension is absent.
     subject_alt_names: []const u8,
+    /// Borrowed nameConstraints extension; null when absent.
+    name_constraints: ?NameConstraints = null,
 
     /// Verifies the self-signature (issuer and subject are the same entity).
     pub fn verify(self: Certificate) bool {
@@ -116,14 +146,18 @@ pub const Certificate = struct {
     }
 
     /// Matches `host` against the dNSName and iPAddress subjectAltName entries.
-    /// A leading `*.` matches exactly one label. IPv6 literals are not matched.
+    /// A leading `*.` matches exactly one DNS label. IPv4 and IPv6 literals
+    /// match only iPAddress entries, never dNSName entries.
     pub fn matchesHost(self: Certificate, host: []const u8) bool {
+        const parsed_ip = parseIpHost(host);
         var index: usize = 0;
         while (index < self.subject_alt_names.len) {
             const name = next(self.subject_alt_names, &index) catch return false;
             switch (name.tag) {
-                0x82 => if (dnsNameMatches(name.value, host)) return true,
-                0x87 => if (ipv4Matches(name.value, host)) return true,
+                0x82 => if (parsed_ip == null and dnsNameMatches(name.value, host)) return true,
+                0x87 => if (parsed_ip) |ip| {
+                    if (ipAddressMatches(name.value, ip)) return true;
+                },
                 else => {},
             }
         }
@@ -253,6 +287,9 @@ pub fn parse(der: []const u8) Error!Certificate {
         }
     }
     const parsed_extensions = try parseExtensions(extensions);
+    if (parsed_extensions.name_constraints != null and !parsed_extensions.is_ca) {
+        return error.InvalidCertificate;
+    }
 
     return .{
         .tbs = tbs.raw,
@@ -260,12 +297,16 @@ pub fn parse(der: []const u8) Error!Certificate {
         .public_key = public_key,
         .common_name = common_name,
         .issuer_common_name = issuer_common_name,
+        .issuer_name = issuer.raw,
+        .subject_name = subject.raw,
+        .public_key_bits = key_bits.value[1..],
         .serial = serial.value,
         .validity = parsed_validity,
         .is_ca = parsed_extensions.is_ca,
         .path_len = parsed_extensions.path_len,
         .key_usage = parsed_extensions.key_usage,
         .subject_alt_names = parsed_extensions.subject_alt_names,
+        .name_constraints = parsed_extensions.name_constraints,
     };
 }
 
@@ -364,6 +405,7 @@ const ParsedExtensions = struct {
     path_len: ?u8 = null,
     key_usage: ?u16 = null,
     subject_alt_names: []const u8 = &.{},
+    name_constraints: ?NameConstraints = null,
 };
 
 fn parseExtensions(extensions: []const u8) Error!ParsedExtensions {
@@ -377,9 +419,16 @@ fn parseExtensions(extensions: []const u8) Error!ParsedExtensions {
         const oid = try next(extension.value, &extension_index);
         if (oid.tag != 0x06) return error.InvalidTag;
         var value = try next(extension.value, &extension_index);
-        if (value.tag == 0x01) value = try next(extension.value, &extension_index); // critical
+        var critical = false;
+        if (value.tag == 0x01) {
+            if (value.value.len != 1) return error.InvalidCertificate;
+            critical = value.value[0] != 0;
+            value = try next(extension.value, &extension_index); // critical
+        }
         if (value.tag != 0x04) return error.InvalidTag;
+        if (extension_index != extension.value.len) return error.InvalidLength;
 
+        var recognized = true;
         if (std.mem.eql(u8, oid.value, &oid_basic_constraints)) {
             const constraints = try parseBasicConstraints(value.value);
             parsed.is_ca = constraints.is_ca;
@@ -392,10 +441,215 @@ fn parseExtensions(extensions: []const u8) Error!ParsedExtensions {
             if (sequence.tag != 0x30 or alt_index != value.value.len) {
                 return error.InvalidCertificate;
             }
+            if (sequence.value.len == 0) return error.InvalidCertificate;
+            try validateGeneralNames(sequence.value);
             parsed.subject_alt_names = sequence.value;
+        } else if (std.mem.eql(u8, oid.value, &oid_name_constraints)) {
+            if (!critical) return error.InvalidCertificate;
+            if (parsed.name_constraints != null) return error.InvalidCertificate;
+            parsed.name_constraints = try parseNameConstraints(value.value);
+        } else {
+            recognized = false;
         }
+        if (critical and !recognized) return error.UnsupportedAlgorithm;
     }
     return parsed;
+}
+
+fn validateGeneralNames(value: []const u8) Error!void {
+    var index: usize = 0;
+    while (index < value.len) {
+        const name = try next(value, &index);
+        switch (name.tag) {
+            0x82, 0x86 => if (name.value.len == 0) return error.InvalidCertificate,
+            0x87 => if (name.value.len != 4 and name.value.len != 16) {
+                return error.InvalidCertificate;
+            },
+            else => {},
+        }
+    }
+}
+
+fn parseNameConstraints(value: []const u8) Error!NameConstraints {
+    var value_index: usize = 0;
+    const sequence = try next(value, &value_index);
+    if (sequence.tag != 0x30 or value_index != value.len) {
+        return error.InvalidCertificate;
+    }
+
+    var constraints = NameConstraints{};
+    var index: usize = 0;
+    while (index < sequence.value.len) {
+        const field = try next(sequence.value, &index);
+        switch (field.tag) {
+            0xA0 => {
+                if (constraints.permitted_subtrees.len != 0) return error.InvalidCertificate;
+                try validateGeneralSubtrees(field.value);
+                constraints.permitted_subtrees = field.value;
+            },
+            0xA1 => {
+                if (constraints.excluded_subtrees.len != 0) return error.InvalidCertificate;
+                try validateGeneralSubtrees(field.value);
+                constraints.excluded_subtrees = field.value;
+            },
+            else => return error.InvalidCertificate,
+        }
+    }
+    if (constraints.permitted_subtrees.len == 0 and constraints.excluded_subtrees.len == 0) {
+        return error.InvalidCertificate;
+    }
+    return constraints;
+}
+
+fn validateGeneralSubtrees(value: []const u8) Error!void {
+    if (value.len == 0) return error.InvalidCertificate;
+    var index: usize = 0;
+    while (index < value.len) {
+        const subtree = try next(value, &index);
+        if (subtree.tag != 0x30) return error.InvalidCertificate;
+
+        var subtree_index: usize = 0;
+        const base = try next(subtree.value, &subtree_index);
+        switch (base.tag) {
+            0x82, 0x86 => if (base.value.len == 0) return error.InvalidCertificate,
+            0x87 => if (base.value.len != 8 and base.value.len != 32) {
+                return error.InvalidCertificate;
+            },
+            else => return error.UnsupportedAlgorithm,
+        }
+
+        while (subtree_index < subtree.value.len) {
+            const field = try next(subtree.value, &subtree_index);
+            switch (field.tag) {
+                0x80 => {
+                    if (field.value.len != 1 or field.value[0] != 0) {
+                        return error.UnsupportedAlgorithm;
+                    }
+                },
+                0x81 => return error.UnsupportedAlgorithm,
+                else => return error.InvalidCertificate,
+            }
+        }
+    }
+}
+
+const ConstraintKind = enum {
+    dns,
+    uri,
+    ipv4,
+    ipv6,
+};
+
+fn enforceNameConstraints(constraints: NameConstraints, certificate: Certificate) ChainError!void {
+    var index: usize = 0;
+    while (index < certificate.subject_alt_names.len) {
+        const name = try next(certificate.subject_alt_names, &index);
+        switch (name.tag) {
+            0x82 => try enforceConstraint(
+                constraints,
+                .dns,
+                name.value,
+            ),
+            0x86 => {
+                const host = uriHost(name.value) orelse return error.NameConstraintsViolation;
+                try enforceConstraint(constraints, .uri, host);
+            },
+            0x87 => switch (name.value.len) {
+                4 => try enforceConstraint(constraints, .ipv4, name.value),
+                16 => try enforceConstraint(constraints, .ipv6, name.value),
+                else => return error.InvalidCertificate,
+            },
+            else => {},
+        }
+    }
+}
+
+fn enforceConstraint(
+    constraints: NameConstraints,
+    kind: ConstraintKind,
+    name: []const u8,
+) ChainError!void {
+    if (try matchesConstraintList(constraints.excluded_subtrees, kind, name)) {
+        return error.NameConstraintsViolation;
+    }
+    if (constraints.permitted_subtrees.len != 0 and
+        !try matchesConstraintList(constraints.permitted_subtrees, kind, name))
+    {
+        return error.NameConstraintsViolation;
+    }
+}
+
+fn matchesConstraintList(
+    subtrees: []const u8,
+    kind: ConstraintKind,
+    name: []const u8,
+) ChainError!bool {
+    var index: usize = 0;
+    while (index < subtrees.len) {
+        const subtree = try next(subtrees, &index);
+        if (subtree.tag != 0x30) return error.InvalidCertificate;
+        var subtree_index: usize = 0;
+        const base = try next(subtree.value, &subtree_index);
+        switch (kind) {
+            .dns => if (base.tag == 0x82 and hostConstraintMatches(base.value, name, true)) {
+                return true;
+            },
+            .uri => if (base.tag == 0x86 and hostConstraintMatches(base.value, name, false)) {
+                return true;
+            },
+            .ipv4 => if (base.tag == 0x87 and
+                base.value.len == 8 and
+                ipConstraintMatches(name, base.value))
+            {
+                return true;
+            },
+            .ipv6 => if (base.tag == 0x87 and
+                base.value.len == 32 and
+                ipConstraintMatches(name, base.value))
+            {
+                return true;
+            },
+        }
+    }
+    return false;
+}
+
+fn hostConstraintMatches(constraint: []const u8, host: []const u8, allow_subdomains: bool) bool {
+    if (constraint.len == 0 or host.len == 0) return false;
+    if (constraint[0] == '.') {
+        if (host.len <= constraint.len) return false;
+        return std.ascii.endsWithIgnoreCase(host, constraint);
+    }
+    if (std.ascii.eqlIgnoreCase(constraint, host)) return true;
+    if (!allow_subdomains or host.len <= constraint.len) return false;
+    return host[host.len - constraint.len - 1] == '.' and
+        std.ascii.endsWithIgnoreCase(host, constraint);
+}
+
+/// Extracts a DNS host from an absolute URI with an authority component.
+/// URI name constraints are defined only for DNS hosts; IP literals are
+/// rejected as required by RFC 5280 section 4.2.1.10.
+fn uriHost(uri: []const u8) ?[]const u8 {
+    const separator = std.mem.indexOf(u8, uri, "://") orelse return null;
+    if (separator == 0) return null;
+    const rest = uri[separator + 3 ..];
+    const authority_end = std.mem.indexOfAny(u8, rest, "/?#") orelse rest.len;
+    var host = rest[0..authority_end];
+    if (std.mem.lastIndexOfScalar(u8, host, '@')) |at| host = host[at + 1 ..];
+    if (host.len == 0 or host[0] == '[') return null;
+    if (std.mem.lastIndexOfScalar(u8, host, ':')) |colon| host = host[0..colon];
+    if (host.len == 0 or parseIpHost(host) != null) return null;
+    return host;
+}
+
+fn ipConstraintMatches(name: []const u8, constraint: []const u8) bool {
+    const address_length = constraint.len / 2;
+    if (name.len != address_length) return false;
+    for (0..address_length) |index| {
+        const mask = constraint[address_length + index];
+        if ((name[index] & mask) != (constraint[index] & mask)) return false;
+    }
+    return true;
 }
 
 const BasicConstraints = struct {
@@ -455,25 +709,28 @@ fn dnsNameMatches(pattern: []const u8, host: []const u8) bool {
         if (pattern.len < 3 or pattern[1] != '.') return false;
         const suffix = pattern[1..]; // ".example.com"
         if (host.len <= suffix.len) return false;
-        if (!std.mem.eql(u8, host[host.len - suffix.len ..], suffix)) return false;
+        if (!std.ascii.endsWithIgnoreCase(host, suffix)) return false;
         // The wildcard covers exactly one label.
         return std.mem.indexOfScalar(u8, host[0 .. host.len - suffix.len], '.') == null;
     }
     return std.ascii.eqlIgnoreCase(pattern, host);
 }
 
-fn ipv4Matches(bytes: []const u8, host: []const u8) bool {
-    if (bytes.len != 4) return false;
-    var parsed: [4]u8 = undefined;
-    var parts = std.mem.splitScalar(u8, host, '.');
-    var count: usize = 0;
-    while (parts.next()) |part| {
-        if (count == 4) return false;
-        parsed[count] = std.fmt.parseInt(u8, part, 10) catch return false;
-        count += 1;
+fn parseIpHost(host: []const u8) ?std.Io.net.IpAddress {
+    if (host.len == 0) return null;
+    var literal = host;
+    if (literal[0] == '[') {
+        if (literal.len < 3 or literal[literal.len - 1] != ']') return null;
+        literal = literal[1 .. literal.len - 1];
     }
-    if (count != 4) return false;
-    return std.mem.eql(u8, &parsed, bytes);
+    return std.Io.net.IpAddress.parse(literal, 0) catch null;
+}
+
+fn ipAddressMatches(bytes: []const u8, address: std.Io.net.IpAddress) bool {
+    return switch (address) {
+        .ip4 => |ipv4| bytes.len == 4 and std.mem.eql(u8, bytes, &ipv4.bytes),
+        .ip6 => |ipv6| bytes.len == 16 and std.mem.eql(u8, bytes, &ipv6.bytes),
+    };
 }
 
 /// Errors raised by `validateChain` and the revocation helpers.
@@ -487,6 +744,7 @@ pub const ChainError = Error || error{
     BadSignature,
     KeyUsageViolation,
     PathLengthExceeded,
+    NameConstraintsViolation,
     Revoked,
     CrlExpired,
     CrlNameMismatch,
@@ -530,6 +788,11 @@ pub fn validateChain(
             return error.NameMismatch;
         }
         if (!leaf.verifySignedBy(issuer)) return error.BadSignature;
+        if (issuer.name_constraints) |constraints| {
+            for (chain[0 .. index + 1]) |subject| {
+                try enforceNameConstraints(constraints, subject);
+            }
+        }
     }
 
     if (!chain[0].allows(KeyUsage.digital_signature)) return error.KeyUsageViolation;
@@ -542,6 +805,11 @@ pub fn validateChain(
             std.mem.eql(u8, top.issuer_common_name, root.common_name) and
             top.verifySignedBy(root))
         {
+            if (root.name_constraints) |constraints| {
+                for (chain) |subject| {
+                    try enforceNameConstraints(constraints, subject);
+                }
+            }
             return;
         }
     }
@@ -714,6 +982,418 @@ fn findByCommonName(chain: []const Certificate, common_name: []const u8) ?Certif
 }
 
 // ---------------------------------------------------------------------------
+// Online Certificate Status Protocol (RFC 6960 basic responses)
+// ---------------------------------------------------------------------------
+
+pub const OcspResponseStatus = enum(u8) {
+    successful = 0,
+    malformed_request = 1,
+    internal_error = 2,
+    try_later = 3,
+    sig_required = 5,
+    unauthorized = 6,
+};
+
+pub const OcspCertStatus = enum {
+    good,
+    revoked,
+    unknown,
+};
+
+pub const OcspHashAlgorithm = enum {
+    sha1,
+    sha256,
+};
+
+pub const OcspError = Error || error{
+    UnsuccessfulOcspResponse,
+    UnsupportedOcspResponseType,
+    OcspMalformed,
+    OcspSignatureInvalid,
+    OcspCertIdMismatch,
+    OcspNotYetValid,
+    OcspExpired,
+};
+
+pub const OcspCertId = struct {
+    hash_algorithm: OcspHashAlgorithm,
+    issuer_name_hash: []const u8,
+    issuer_key_hash: []const u8,
+    serial: []const u8,
+
+    pub fn matches(self: OcspCertId, issuer: Certificate, serial: []const u8) bool {
+        if (!std.mem.eql(u8, self.serial, serial)) return false;
+        return digestMatches(self.hash_algorithm, issuer.subject_name, self.issuer_name_hash) and
+            digestMatches(self.hash_algorithm, issuer.public_key_bits, self.issuer_key_hash);
+    }
+};
+
+pub const OcspSingleResponse = struct {
+    cert_id: OcspCertId,
+    status: OcspCertStatus,
+    revocation_time: ?i64 = null,
+    this_update: i64,
+    next_update: ?i64 = null,
+};
+
+pub const BasicOcspResponse = struct {
+    /// Exact DER ResponseData; this is what the responder signs.
+    tbs: []const u8,
+    /// DER-encoded ECDSA signature.
+    signature: []const u8,
+    produced_at: i64,
+    responses: []const OcspSingleResponse,
+
+    pub fn deinit(self: *BasicOcspResponse, gpa: std.mem.Allocator) void {
+        if (self.responses.len > 0) gpa.free(self.responses);
+        self.* = undefined;
+    }
+
+    pub fn verifySignedBy(self: BasicOcspResponse, issuer: Certificate) bool {
+        const signature = EcdsaSignature.fromDer(self.signature) catch return false;
+        signature.verify(self.tbs, issuer.public_key) catch return false;
+        return true;
+    }
+};
+
+pub const OcspResponse = struct {
+    status: OcspResponseStatus,
+    basic: ?BasicOcspResponse = null,
+
+    pub fn deinit(self: *OcspResponse, gpa: std.mem.Allocator) void {
+        if (self.basic) |*basic| basic.deinit(gpa);
+        self.* = undefined;
+    }
+
+    /// Verifies the issuer signature, locates the matching CertID, and checks
+    /// the recommended freshness interval. Nonce processing and delegated
+    /// responder authorization are outside this teaching subset.
+    pub fn verifyForCertificate(
+        self: OcspResponse,
+        certificate: Certificate,
+        issuer: Certificate,
+        now: i64,
+    ) OcspError!OcspSingleResponse {
+        if (self.status != .successful) return error.UnsuccessfulOcspResponse;
+        const basic = self.basic orelse return error.OcspMalformed;
+        if (!basic.verifySignedBy(issuer)) return error.OcspSignatureInvalid;
+
+        for (basic.responses) |single| {
+            if (!single.cert_id.matches(issuer, certificate.serial)) continue;
+            if (now < single.this_update) return error.OcspNotYetValid;
+            if (single.next_update) |next_update| {
+                if (now > next_update) return error.OcspExpired;
+            }
+            return single;
+        }
+        return error.OcspCertIdMismatch;
+    }
+};
+
+pub fn parseOcspResponse(gpa: std.mem.Allocator, der: []const u8) OcspError!OcspResponse {
+    var outer_index: usize = 0;
+    const outer = try next(der, &outer_index);
+    if (outer.tag != 0x30 or outer_index != der.len) return error.OcspMalformed;
+
+    var index: usize = 0;
+    const status_tlv = try next(outer.value, &index);
+    const status = try parseOcspStatus(status_tlv);
+    if (status != .successful) {
+        if (index != outer.value.len) return error.OcspMalformed;
+        return .{ .status = status };
+    }
+
+    const wrapper = try next(outer.value, &index);
+    if (wrapper.tag != 0xA0 or index != outer.value.len) return error.OcspMalformed;
+    var wrapper_index: usize = 0;
+    const response_bytes = try next(wrapper.value, &wrapper_index);
+    if (response_bytes.tag != 0x30 or wrapper_index != wrapper.value.len) {
+        return error.OcspMalformed;
+    }
+
+    var response_index: usize = 0;
+    const response_type = try next(response_bytes.value, &response_index);
+    if (response_type.tag != 0x06) return error.OcspMalformed;
+    const response_octets = try next(response_bytes.value, &response_index);
+    if (response_octets.tag != 0x04 or response_index != response_bytes.value.len) {
+        return error.OcspMalformed;
+    }
+    if (!std.mem.eql(u8, response_type.value, &oid_ocsp_basic)) {
+        return error.UnsupportedOcspResponseType;
+    }
+
+    const basic = parseBasicOcspResponse(gpa, response_octets.value) catch |err| return err;
+    return .{ .status = status, .basic = basic };
+}
+
+fn parseOcspStatus(tlv: Tlv) OcspError!OcspResponseStatus {
+    if (tlv.tag != 0x0A or tlv.value.len != 1) return error.OcspMalformed;
+    return switch (tlv.value[0]) {
+        0 => .successful,
+        1 => .malformed_request,
+        2 => .internal_error,
+        3 => .try_later,
+        5 => .sig_required,
+        6 => .unauthorized,
+        else => error.OcspMalformed,
+    };
+}
+
+pub fn parseBasicOcspResponse(gpa: std.mem.Allocator, der: []const u8) OcspError!BasicOcspResponse {
+    var outer_index: usize = 0;
+    const outer = try next(der, &outer_index);
+    if (outer.tag != 0x30 or outer_index != der.len) return error.OcspMalformed;
+
+    var index: usize = 0;
+    const tbs = try next(outer.value, &index);
+    if (tbs.tag != 0x30) return error.OcspMalformed;
+    const signature_algorithm = try next(outer.value, &index);
+    if (signature_algorithm.tag != 0x30 or
+        !isEcdsaSha256Algorithm(signature_algorithm.value))
+    {
+        return error.UnsupportedAlgorithm;
+    }
+    const signature_bits = try next(outer.value, &index);
+    if (signature_bits.tag != 0x03 or signature_bits.value.len < 2 or
+        signature_bits.value[0] != 0)
+    {
+        return error.OcspMalformed;
+    }
+
+    if (index < outer.value.len) {
+        const certs = try next(outer.value, &index);
+        if (certs.tag != 0xA0) return error.OcspMalformed;
+        var certs_index: usize = 0;
+        const certificate_list = try next(certs.value, &certs_index);
+        if (certificate_list.tag != 0x30 or certs_index != certs.value.len) {
+            return error.OcspMalformed;
+        }
+        var list_index: usize = 0;
+        while (list_index < certificate_list.value.len) {
+            const certificate = try next(certificate_list.value, &list_index);
+            if (certificate.tag != 0x30) return error.OcspMalformed;
+        }
+    }
+    if (index != outer.value.len) return error.OcspMalformed;
+
+    const response_data = try parseOcspResponseData(gpa, tbs.value);
+    return .{
+        .tbs = tbs.raw,
+        .signature = signature_bits.value[1..],
+        .produced_at = response_data.produced_at,
+        .responses = response_data.responses,
+    };
+}
+
+fn isEcdsaSha256Algorithm(sequence: []const u8) bool {
+    var index: usize = 0;
+    const oid = next(sequence, &index) catch return false;
+    if (oid.tag != 0x06 or !std.mem.eql(u8, oid.value, &oid_ecdsa_sha256)) return false;
+    if (index == sequence.len) return true;
+    const params = next(sequence, &index) catch return false;
+    return params.tag == 0x05 and params.value.len == 0 and index == sequence.len;
+}
+
+const ParsedOcspResponseData = struct {
+    produced_at: i64,
+    responses: []OcspSingleResponse,
+};
+
+fn parseOcspResponseData(gpa: std.mem.Allocator, data: []const u8) OcspError!ParsedOcspResponseData {
+    var index: usize = 0;
+    if (index >= data.len) return error.OcspMalformed;
+
+    if (data[index] == 0xA0) {
+        const version_wrapper = try next(data, &index);
+        var version_index: usize = 0;
+        const version = try next(version_wrapper.value, &version_index);
+        if (version.tag != 0x02 or version.value.len != 1 or version.value[0] != 0 or
+            version_index != version_wrapper.value.len)
+        {
+            return error.UnsupportedAlgorithm;
+        }
+    }
+
+    const responder_id = try next(data, &index);
+    if (responder_id.tag != 0xA1 and responder_id.tag != 0xA2) return error.OcspMalformed;
+    var responder_index: usize = 0;
+    const responder_value = try next(responder_id.value, &responder_index);
+    if (responder_index != responder_id.value.len) return error.OcspMalformed;
+    if (responder_id.tag == 0xA1) {
+        if (responder_value.tag != 0x30) return error.OcspMalformed;
+    } else {
+        if (responder_value.tag != 0x04 or responder_value.value.len != 20) {
+            return error.OcspMalformed;
+        }
+    }
+
+    const produced_at_tlv = try next(data, &index);
+    const produced_at = try parseOcspGeneralizedTime(produced_at_tlv);
+
+    const responses_sequence = try next(data, &index);
+    if (responses_sequence.tag != 0x30 or responses_sequence.value.len == 0) {
+        return error.OcspMalformed;
+    }
+
+    var count: usize = 0;
+    var scan: usize = 0;
+    while (scan < responses_sequence.value.len) : (count += 1) {
+        const single = try next(responses_sequence.value, &scan);
+        if (single.tag != 0x30) return error.OcspMalformed;
+    }
+    const responses = try gpa.alloc(OcspSingleResponse, count);
+    errdefer gpa.free(responses);
+    var parsed_count: usize = 0;
+    var response_index: usize = 0;
+    while (response_index < responses_sequence.value.len) : (parsed_count += 1) {
+        const single = try next(responses_sequence.value, &response_index);
+        responses[parsed_count] = try parseOcspSingleResponse(single.value);
+    }
+
+    if (index < data.len) {
+        const extensions = try next(data, &index);
+        if (extensions.tag != 0xA1 or index != data.len) return error.OcspMalformed;
+    }
+
+    return .{ .produced_at = produced_at, .responses = responses };
+}
+
+fn parseOcspSingleResponse(sequence: []const u8) OcspError!OcspSingleResponse {
+    var index: usize = 0;
+    const cert_id_tlv = try next(sequence, &index);
+    if (cert_id_tlv.tag != 0x30) return error.OcspMalformed;
+    const cert_id = try parseOcspCertId(cert_id_tlv.value);
+
+    const status_tlv = try next(sequence, &index);
+    var status: OcspCertStatus = undefined;
+    var revocation_time: ?i64 = null;
+    switch (status_tlv.tag) {
+        0x80 => {
+            if (status_tlv.value.len != 0) return error.OcspMalformed;
+            status = .good;
+        },
+        0x82 => {
+            if (status_tlv.value.len != 0) return error.OcspMalformed;
+            status = .unknown;
+        },
+        0xA1 => {
+            status = .revoked;
+            var revoked_index: usize = 0;
+            const time = try next(status_tlv.value, &revoked_index);
+            revocation_time = try parseOcspGeneralizedTime(time);
+            if (revoked_index < status_tlv.value.len) {
+                const reason = try next(status_tlv.value, &revoked_index);
+                if (reason.tag != 0xA0 or revoked_index != status_tlv.value.len) {
+                    return error.OcspMalformed;
+                }
+                var reason_index: usize = 0;
+                const enumerated = try next(reason.value, &reason_index);
+                if (enumerated.tag != 0x0A or enumerated.value.len != 1 or
+                    reason_index != reason.value.len)
+                {
+                    return error.OcspMalformed;
+                }
+            }
+        },
+        else => return error.OcspMalformed,
+    }
+
+    const this_update_tlv = try next(sequence, &index);
+    const this_update = try parseOcspGeneralizedTime(this_update_tlv);
+
+    var next_update: ?i64 = null;
+    if (index < sequence.len and sequence[index] == 0xA0) {
+        const wrapper = try next(sequence, &index);
+        var wrapper_index: usize = 0;
+        const time = try next(wrapper.value, &wrapper_index);
+        if (wrapper_index != wrapper.value.len) return error.OcspMalformed;
+        next_update = try parseOcspGeneralizedTime(time);
+    }
+    if (index < sequence.len and sequence[index] == 0xA1) {
+        _ = try next(sequence, &index);
+    }
+    if (index != sequence.len) return error.OcspMalformed;
+
+    return .{
+        .cert_id = cert_id,
+        .status = status,
+        .revocation_time = revocation_time,
+        .this_update = this_update,
+        .next_update = next_update,
+    };
+}
+
+fn parseOcspCertId(sequence: []const u8) OcspError!OcspCertId {
+    var index: usize = 0;
+    const hash_algorithm_tlv = try next(sequence, &index);
+    if (hash_algorithm_tlv.tag != 0x30) return error.OcspMalformed;
+    const hash_algorithm = try parseOcspHashAlgorithm(hash_algorithm_tlv.value);
+
+    const issuer_name_hash = try next(sequence, &index);
+    if (issuer_name_hash.tag != 0x04 or issuer_name_hash.value.len == 0) {
+        return error.OcspMalformed;
+    }
+    const issuer_key_hash = try next(sequence, &index);
+    if (issuer_key_hash.tag != 0x04 or issuer_key_hash.value.len == 0) {
+        return error.OcspMalformed;
+    }
+    const serial = try next(sequence, &index);
+    if (serial.tag != 0x02 or serial.value.len == 0 or index != sequence.len) {
+        return error.OcspMalformed;
+    }
+
+    return .{
+        .hash_algorithm = hash_algorithm,
+        .issuer_name_hash = issuer_name_hash.value,
+        .issuer_key_hash = issuer_key_hash.value,
+        .serial = serial.value,
+    };
+}
+
+fn parseOcspHashAlgorithm(sequence: []const u8) OcspError!OcspHashAlgorithm {
+    var index: usize = 0;
+    const oid = try next(sequence, &index);
+    if (oid.tag != 0x06) return error.OcspMalformed;
+    const algorithm: OcspHashAlgorithm = if (std.mem.eql(u8, oid.value, &oid_sha1))
+        .sha1
+    else if (std.mem.eql(u8, oid.value, &oid_sha256))
+        .sha256
+    else
+        return error.UnsupportedAlgorithm;
+
+    if (index < sequence.len) {
+        const params = try next(sequence, &index);
+        if (params.tag != 0x05 or params.value.len != 0) return error.OcspMalformed;
+    }
+    if (index != sequence.len) return error.OcspMalformed;
+    return algorithm;
+}
+
+fn parseOcspGeneralizedTime(tlv: Tlv) OcspError!i64 {
+    if (tlv.tag != 0x18) return error.OcspMalformed;
+    return parseTime(0x18, tlv.value);
+}
+
+fn digestMatches(
+    algorithm: OcspHashAlgorithm,
+    data: []const u8,
+    expected: []const u8,
+) bool {
+    switch (algorithm) {
+        .sha1 => {
+            var digest: [20]u8 = undefined;
+            std.crypto.hash.Sha1.hash(data, &digest, .{});
+            return expected.len == digest.len and std.mem.eql(u8, expected, &digest);
+        },
+        .sha256 => {
+            var digest: [32]u8 = undefined;
+            std.crypto.hash.sha2.Sha256.hash(data, &digest, .{});
+            return expected.len == digest.len and std.mem.eql(u8, expected, &digest);
+        },
+    }
+}
+
+// ---------------------------------------------------------------------------
 // Builder
 // ---------------------------------------------------------------------------
 
@@ -785,6 +1465,35 @@ fn appendName(
     try appendTlv(gpa, list, 0x30, rdn.items); // RDNSequence
 }
 
+pub const SubjectAltName = union(enum) {
+    dns: []const u8,
+    uri: []const u8,
+    ipv4: [4]u8,
+    ipv6: [16]u8,
+};
+
+pub const Ipv4Constraint = struct {
+    network: [4]u8,
+    mask: [4]u8,
+};
+
+pub const Ipv6Constraint = struct {
+    network: [16]u8,
+    mask: [16]u8,
+};
+
+pub const GeneralSubtree = union(enum) {
+    dns: []const u8,
+    uri: []const u8,
+    ipv4: Ipv4Constraint,
+    ipv6: Ipv6Constraint,
+};
+
+pub const NameConstraintsInput = struct {
+    permitted: []const GeneralSubtree = &.{},
+    excluded: []const GeneralSubtree = &.{},
+};
+
 pub const SignedOptions = struct {
     issuer_common_name: []const u8,
     subject_common_name: []const u8,
@@ -801,6 +1510,10 @@ pub const SignedOptions = struct {
     key_usage: ?u16 = null,
     /// Adds `subjectAltName` dNSName entries (non-critical).
     dns_names: []const []const u8 = &.{},
+    /// Adds typed subjectAltName entries (non-critical).
+    subject_alt_names: []const SubjectAltName = &.{},
+    /// Adds a critical nameConstraints extension. Requires `is_ca`.
+    name_constraints: ?NameConstraintsInput = null,
 };
 
 /// Builds a minimal self-signed v3 certificate for a P-256 key.
@@ -865,7 +1578,12 @@ pub fn buildSignedP256(
     try appendTlv(gpa, &spki, 0x03, key_bits.items);
     try appendTlv(gpa, &tbs, 0x30, spki.items);
 
-    if (options.is_ca or options.key_usage != null or options.dns_names.len > 0) {
+    if (options.is_ca or
+        options.key_usage != null or
+        options.dns_names.len > 0 or
+        options.subject_alt_names.len > 0 or
+        options.name_constraints != null)
+    {
         try appendExtensions(gpa, &tbs, options);
     }
 
@@ -929,15 +1647,55 @@ fn appendExtensions(
         try appendExtension(gpa, &list, &oid_key_usage, true, usage_der);
     }
 
-    if (options.dns_names.len > 0) {
+    if (options.dns_names.len > 0 or options.subject_alt_names.len > 0) {
         var names: std.ArrayList(u8) = .empty;
         defer names.deinit(gpa);
         for (options.dns_names) |name| {
             try appendTlv(gpa, &names, 0x82, name); // dNSName [2] IA5String
         }
+        for (options.subject_alt_names) |name| {
+            switch (name) {
+                .dns => |dns| {
+                    if (dns.len == 0) return error.InvalidCertificate;
+                    try appendTlv(gpa, &names, 0x82, dns);
+                },
+                .uri => |uri| {
+                    if (uri.len == 0) return error.InvalidCertificate;
+                    try appendTlv(gpa, &names, 0x86, uri);
+                },
+                .ipv4 => |address| try appendTlv(gpa, &names, 0x87, &address),
+                .ipv6 => |address| try appendTlv(gpa, &names, 0x87, &address),
+            }
+        }
         const names_der = try encodeTlv(gpa, 0x30, names.items);
         defer gpa.free(names_der);
         try appendExtension(gpa, &list, &oid_subject_alt_name, false, names_der);
+    }
+
+    if (options.name_constraints) |constraints| {
+        if (!options.is_ca) return error.InvalidCertificate;
+        if (constraints.permitted.len == 0 and constraints.excluded.len == 0) {
+            return error.InvalidCertificate;
+        }
+
+        var sequence: std.ArrayList(u8) = .empty;
+        defer sequence.deinit(gpa);
+        if (constraints.permitted.len > 0) {
+            var subtrees: std.ArrayList(u8) = .empty;
+            defer subtrees.deinit(gpa);
+            try appendGeneralSubtrees(gpa, &subtrees, constraints.permitted);
+            try appendTlv(gpa, &sequence, 0xA0, subtrees.items);
+        }
+        if (constraints.excluded.len > 0) {
+            var subtrees: std.ArrayList(u8) = .empty;
+            defer subtrees.deinit(gpa);
+            try appendGeneralSubtrees(gpa, &subtrees, constraints.excluded);
+            try appendTlv(gpa, &sequence, 0xA1, subtrees.items);
+        }
+
+        const constraints_der = try encodeTlv(gpa, 0x30, sequence.items);
+        defer gpa.free(constraints_der);
+        try appendExtension(gpa, &list, &oid_name_constraints, true, constraints_der);
     }
 
     if (list.items.len == 0) return;
@@ -945,6 +1703,42 @@ fn appendExtensions(
     const sequence_der = try encodeTlv(gpa, 0x30, list.items);
     defer gpa.free(sequence_der);
     try appendTlv(gpa, tbs, 0xA3, sequence_der);
+}
+
+fn appendGeneralSubtrees(
+    gpa: std.mem.Allocator,
+    list: *std.ArrayList(u8),
+    subtrees: []const GeneralSubtree,
+) Error!void {
+    for (subtrees) |subtree| {
+        var base: std.ArrayList(u8) = .empty;
+        defer base.deinit(gpa);
+        switch (subtree) {
+            .dns => |name| {
+                if (name.len == 0) return error.InvalidCertificate;
+                try appendTlv(gpa, &base, 0x82, name);
+            },
+            .uri => |name| {
+                if (name.len == 0) return error.InvalidCertificate;
+                try appendTlv(gpa, &base, 0x86, name);
+            },
+            .ipv4 => |constraint| {
+                var value: [8]u8 = undefined;
+                @memcpy(value[0..4], &constraint.network);
+                @memcpy(value[4..8], &constraint.mask);
+                try appendTlv(gpa, &base, 0x87, &value);
+            },
+            .ipv6 => |constraint| {
+                var value: [32]u8 = undefined;
+                @memcpy(value[0..16], &constraint.network);
+                @memcpy(value[16..32], &constraint.mask);
+                try appendTlv(gpa, &base, 0x87, &value);
+            },
+        }
+        const subtree_der = try encodeTlv(gpa, 0x30, base.items);
+        defer gpa.free(subtree_der);
+        try list.appendSlice(gpa, subtree_der);
+    }
 }
 
 fn appendExtension(
@@ -1051,6 +1845,165 @@ pub fn buildCrl(
     try appendTlv(gpa, &body, 0x03, signature_bits.items);
 
     return encodeTlv(gpa, 0x30, body.items);
+}
+
+pub const OcspSingleResponseInput = struct {
+    /// DER INTEGER value without tag/length.
+    serial: []const u8,
+    status: OcspCertStatus,
+    /// Required when `status == .revoked`; GeneralizedTime string.
+    revocation_time: ?[]const u8 = null,
+    /// GeneralizedTime string such as `"250601000000Z"`.
+    this_update: []const u8,
+    /// Optional GeneralizedTime string.
+    next_update: ?[]const u8 = null,
+};
+
+pub const OcspBuildOptions = struct {
+    hash_algorithm: OcspHashAlgorithm = .sha1,
+    produced_at: []const u8,
+    responses: []const OcspSingleResponseInput,
+};
+
+/// Builds a signed basic OCSP response. The responder ID is `byKey` and the
+/// response is signed directly by the certificate issuer; delegated responder
+/// certificates and nonce extensions are outside this teaching subset.
+pub fn buildBasicOcspResponse(
+    gpa: std.mem.Allocator,
+    issuer_key: EcdsaKeyPair,
+    issuer: Certificate,
+    options: OcspBuildOptions,
+) Error![]u8 {
+    if (options.responses.len == 0) return error.InvalidCertificate;
+    _ = try parseTime(0x18, options.produced_at);
+
+    var response_data: std.ArrayList(u8) = .empty;
+    defer response_data.deinit(gpa);
+
+    var responder_id: std.ArrayList(u8) = .empty;
+    defer responder_id.deinit(gpa);
+    var key_hash: [20]u8 = undefined;
+    std.crypto.hash.Sha1.hash(issuer.public_key_bits, &key_hash, .{});
+    try appendTlv(gpa, &responder_id, 0x04, &key_hash);
+    try appendTlv(gpa, &response_data, 0xA2, responder_id.items);
+    try appendTlv(gpa, &response_data, 0x18, options.produced_at);
+
+    var responses: std.ArrayList(u8) = .empty;
+    defer responses.deinit(gpa);
+    for (options.responses) |single| {
+        try appendOcspSingleResponse(gpa, &responses, issuer, options.hash_algorithm, single);
+    }
+    try appendTlv(gpa, &response_data, 0x30, responses.items);
+
+    const tbs_der = try encodeTlv(gpa, 0x30, response_data.items);
+    defer gpa.free(tbs_der);
+    const signature = issuer_key.sign(tbs_der, null) catch return error.InvalidCertificate;
+    var signature_buffer: [EcdsaSignature.der_encoded_length_max]u8 = undefined;
+    const signature_der = signature.toDer(&signature_buffer);
+
+    var basic_body: std.ArrayList(u8) = .empty;
+    defer basic_body.deinit(gpa);
+    try basic_body.appendSlice(gpa, tbs_der);
+    try basic_body.appendSlice(gpa, &sig_alg_der);
+    var signature_bits: std.ArrayList(u8) = .empty;
+    defer signature_bits.deinit(gpa);
+    try signature_bits.append(gpa, 0);
+    try signature_bits.appendSlice(gpa, signature_der);
+    try appendTlv(gpa, &basic_body, 0x03, signature_bits.items);
+    const basic_der = try encodeTlv(gpa, 0x30, basic_body.items);
+    defer gpa.free(basic_der);
+
+    var response_bytes: std.ArrayList(u8) = .empty;
+    defer response_bytes.deinit(gpa);
+    try appendTlv(gpa, &response_bytes, 0x06, &oid_ocsp_basic);
+    try appendTlv(gpa, &response_bytes, 0x04, basic_der);
+    const response_bytes_der = try encodeTlv(gpa, 0x30, response_bytes.items);
+    defer gpa.free(response_bytes_der);
+
+    var outer: std.ArrayList(u8) = .empty;
+    defer outer.deinit(gpa);
+    try appendTlv(gpa, &outer, 0x0A, &[_]u8{0}); // successful
+    try appendTlv(gpa, &outer, 0xA0, response_bytes_der);
+    return encodeTlv(gpa, 0x30, outer.items);
+}
+
+fn appendOcspSingleResponse(
+    gpa: std.mem.Allocator,
+    list: *std.ArrayList(u8),
+    issuer: Certificate,
+    hash_algorithm: OcspHashAlgorithm,
+    input: OcspSingleResponseInput,
+) Error!void {
+    _ = try parseTime(0x18, input.this_update);
+
+    var single: std.ArrayList(u8) = .empty;
+    defer single.deinit(gpa);
+    try appendOcspCertId(gpa, &single, issuer, hash_algorithm, input.serial);
+
+    switch (input.status) {
+        .good => try appendTlv(gpa, &single, 0x80, &.{}),
+        .unknown => try appendTlv(gpa, &single, 0x82, &.{}),
+        .revoked => {
+            const revocation_time = input.revocation_time orelse return error.InvalidCertificate;
+            _ = try parseTime(0x18, revocation_time);
+            var revoked: std.ArrayList(u8) = .empty;
+            defer revoked.deinit(gpa);
+            try appendTlv(gpa, &revoked, 0x18, revocation_time);
+            try appendTlv(gpa, &single, 0xA1, revoked.items);
+        },
+    }
+
+    try appendTlv(gpa, &single, 0x18, input.this_update);
+    if (input.next_update) |next_update| {
+        _ = try parseTime(0x18, next_update);
+        var wrapper: std.ArrayList(u8) = .empty;
+        defer wrapper.deinit(gpa);
+        try appendTlv(gpa, &wrapper, 0x18, next_update);
+        try appendTlv(gpa, &single, 0xA0, wrapper.items);
+    }
+
+    try appendTlv(gpa, list, 0x30, single.items);
+}
+
+fn appendOcspCertId(
+    gpa: std.mem.Allocator,
+    list: *std.ArrayList(u8),
+    issuer: Certificate,
+    hash_algorithm: OcspHashAlgorithm,
+    serial: []const u8,
+) Error!void {
+    if (serial.len == 0) return error.InvalidCertificate;
+    var cert_id: std.ArrayList(u8) = .empty;
+    defer cert_id.deinit(gpa);
+
+    try cert_id.appendSlice(gpa, switch (hash_algorithm) {
+        .sha1 => &sha1_alg_der,
+        .sha256 => &sha256_alg_der,
+    });
+    try appendOcspDigest(gpa, &cert_id, hash_algorithm, issuer.subject_name);
+    try appendOcspDigest(gpa, &cert_id, hash_algorithm, issuer.public_key_bits);
+    try appendTlv(gpa, &cert_id, 0x02, serial);
+    try appendTlv(gpa, list, 0x30, cert_id.items);
+}
+
+fn appendOcspDigest(
+    gpa: std.mem.Allocator,
+    list: *std.ArrayList(u8),
+    hash_algorithm: OcspHashAlgorithm,
+    data: []const u8,
+) Error!void {
+    switch (hash_algorithm) {
+        .sha1 => {
+            var digest: [20]u8 = undefined;
+            std.crypto.hash.Sha1.hash(data, &digest, .{});
+            try appendTlv(gpa, list, 0x04, &digest);
+        },
+        .sha256 => {
+            var digest: [32]u8 = undefined;
+            std.crypto.hash.sha2.Sha256.hash(data, &digest, .{});
+            try appendTlv(gpa, list, 0x04, &digest);
+        },
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -1301,7 +2254,12 @@ test "keyUsage, pathLen and subjectAltName round trip" {
     try std.testing.expect(root.allows(KeyUsage.crl_sign));
     try std.testing.expect(!root.allows(KeyUsage.digital_signature));
 
-    const names = [_][]const u8{ "rtc-zig.test", "*.example.com", "192.0.2.7" };
+    const names = [_][]const u8{ "rtc-zig.test", "*.example.com" };
+    const alt_names = [_]SubjectAltName{
+        .{ .ipv4 = .{ 192, 0, 2, 7 } },
+        .{ .ipv6 = .{ 0x20, 0x01, 0x0d, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1 } },
+        .{ .uri = "https://service.example.com/path" },
+    };
     const leaf_der = try buildSignedP256(gpa, EcdsaKeyPair.generate(io), key_pair, .{
         .issuer_common_name = "root",
         .subject_common_name = "leaf",
@@ -1310,6 +2268,7 @@ test "keyUsage, pathLen and subjectAltName round trip" {
         .not_after = "250801000000Z",
         .key_usage = KeyUsage.digital_signature,
         .dns_names = &names,
+        .subject_alt_names = &alt_names,
     });
     defer gpa.free(leaf_der);
 
@@ -1321,10 +2280,142 @@ test "keyUsage, pathLen and subjectAltName round trip" {
     try std.testing.expect(leaf.matchesHost("rtc-zig.test"));
     try std.testing.expect(leaf.matchesHost("RTC-ZIG.TEST"));
     try std.testing.expect(leaf.matchesHost("a.example.com"));
+    try std.testing.expect(leaf.matchesHost("A.EXAMPLE.COM"));
     try std.testing.expect(!leaf.matchesHost("a.b.example.com"));
     try std.testing.expect(!leaf.matchesHost("example.com"));
     try std.testing.expect(leaf.matchesHost("192.0.2.7"));
     try std.testing.expect(!leaf.matchesHost("192.0.2.8"));
+    try std.testing.expect(leaf.matchesHost("2001:db8::1"));
+    try std.testing.expect(leaf.matchesHost("[2001:db8::1]"));
+    try std.testing.expect(!leaf.matchesHost("2001:db8::2"));
+}
+
+test "DNS and URI name constraint matching follows RFC 5280" {
+    try std.testing.expect(hostConstraintMatches("example.com", "example.com", true));
+    try std.testing.expect(hostConstraintMatches("example.com", "a.example.com", true));
+    try std.testing.expect(!hostConstraintMatches("example.com", "badexample.com", true));
+    try std.testing.expect(hostConstraintMatches(".example.com", "a.example.com", true));
+    try std.testing.expect(!hostConstraintMatches(".example.com", "example.com", true));
+
+    try std.testing.expect(hostConstraintMatches("api.example.com", "api.example.com", false));
+    try std.testing.expect(!hostConstraintMatches("api.example.com", "x.api.example.com", false));
+    try std.testing.expect(hostConstraintMatches(".example.com", "x.example.com", false));
+    try std.testing.expect(!hostConstraintMatches(".example.com", "example.com", false));
+
+    try std.testing.expectEqualStrings(
+        "api.example.com",
+        uriHost("https://user@api.example.com:8443/v1?q=1").?,
+    );
+    try std.testing.expect(uriHost("https://192.0.2.7/path") == null);
+    try std.testing.expect(uriHost("relative/path") == null);
+}
+
+test "name constraints restrict DNS, URI and IP subject names" {
+    const gpa = std.testing.allocator;
+    var threaded: std.Io.Threaded = .init(gpa, .{});
+    defer threaded.deinit();
+    const io = threaded.io();
+
+    const now = try parseTime(0x17, "250601000000Z");
+    const root_key = EcdsaKeyPair.generate(io);
+    const ca_key = EcdsaKeyPair.generate(io);
+    const leaf_key = EcdsaKeyPair.generate(io);
+
+    const root_der = try buildSignedP256(gpa, root_key, root_key, .{
+        .issuer_common_name = "root",
+        .subject_common_name = "root",
+        .serial = &[_]u8{0x71},
+        .not_before = "200101000000Z",
+        .not_after = "400101000000Z",
+        .is_ca = true,
+        .path_len = 1,
+        .key_usage = KeyUsage.key_cert_sign,
+    });
+    defer gpa.free(root_der);
+    const root = try parse(root_der);
+
+    const constraints = NameConstraintsInput{
+        .permitted = &.{
+            .{ .dns = "example.com" },
+            .{ .uri = ".example.com" },
+            .{ .ipv4 = .{
+                .network = .{ 192, 0, 2, 0 },
+                .mask = .{ 255, 255, 255, 0 },
+            } },
+            .{ .ipv6 = .{
+                .network = .{ 0x20, 0x01, 0x0d, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 },
+                .mask = .{ 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0, 0, 0, 0, 0, 0, 0, 0 },
+            } },
+        },
+        .excluded = &.{
+            .{ .dns = "bad.example.com" },
+            .{ .ipv6 = .{
+                .network = .{ 0x20, 0x01, 0x0d, 0xb8, 0xde, 0xad, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 },
+                .mask = .{ 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0, 0, 0, 0 },
+            } },
+        },
+    };
+    const ca_der = try buildSignedP256(gpa, ca_key, root_key, .{
+        .issuer_common_name = "root",
+        .subject_common_name = "constrained intermediate",
+        .serial = &[_]u8{0x72},
+        .not_before = "250101000000Z",
+        .not_after = "300101000000Z",
+        .is_ca = true,
+        .path_len = 0,
+        .key_usage = KeyUsage.key_cert_sign,
+        .name_constraints = constraints,
+    });
+    defer gpa.free(ca_der);
+    const intermediate = try parse(ca_der);
+    try std.testing.expect(intermediate.name_constraints != null);
+
+    const good_names = [_]SubjectAltName{
+        .{ .dns = "www.example.com" },
+        .{ .uri = "https://api.example.com/v1" },
+        .{ .ipv4 = .{ 192, 0, 2, 44 } },
+        .{ .ipv6 = .{ 0x20, 0x01, 0x0d, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1 } },
+    };
+    const good_der = try buildSignedP256(gpa, leaf_key, ca_key, .{
+        .issuer_common_name = "constrained intermediate",
+        .subject_common_name = "good leaf",
+        .serial = &[_]u8{0x73},
+        .not_before = "250401000000Z",
+        .not_after = "250801000000Z",
+        .subject_alt_names = &good_names,
+    });
+    defer gpa.free(good_der);
+    const good = try parse(good_der);
+    try validateChain(&[_]Certificate{ good, intermediate, root }, &[_]Certificate{root}, now);
+
+    const bad_cases = [_]struct {
+        serial: u8,
+        name: SubjectAltName,
+    }{
+        .{ .serial = 0x74, .name = .{ .dns = "www.other.test" } },
+        .{ .serial = 0x75, .name = .{ .dns = "x.bad.example.com" } },
+        .{ .serial = 0x76, .name = .{ .uri = "https://api.other.test/v1" } },
+        .{ .serial = 0x77, .name = .{ .uri = "https://192.0.2.44/v1" } },
+        .{ .serial = 0x78, .name = .{ .ipv4 = .{ 192, 0, 3, 1 } } },
+        .{ .serial = 0x79, .name = .{ .ipv6 = .{ 0x20, 0x01, 0x0d, 0xb8, 0xde, 0xad, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1 } } },
+    };
+    for (bad_cases) |case| {
+        const names = [_]SubjectAltName{case.name};
+        const bad_der = try buildSignedP256(gpa, leaf_key, ca_key, .{
+            .issuer_common_name = "constrained intermediate",
+            .subject_common_name = "bad leaf",
+            .serial = &[_]u8{case.serial},
+            .not_before = "250401000000Z",
+            .not_after = "250801000000Z",
+            .subject_alt_names = &names,
+        });
+        defer gpa.free(bad_der);
+        const bad = try parse(bad_der);
+        try std.testing.expectError(
+            error.NameConstraintsViolation,
+            validateChain(&[_]Certificate{ bad, intermediate, root }, &[_]Certificate{root}, now),
+        );
+    }
 }
 
 test "chain validation enforces keyUsage and pathLen" {
@@ -1561,5 +2652,162 @@ test "CRL validation rejects a revoked serial" {
     try std.testing.expectError(
         error.BadSignature,
         validateChainWithCrl(&[_]Certificate{good_leaf}, &[_]Certificate{root}, now, bad),
+    );
+}
+
+test "OCSP basic responses verify status, CertID and freshness" {
+    const gpa = std.testing.allocator;
+    var threaded: std.Io.Threaded = .init(gpa, .{});
+    defer threaded.deinit();
+    const io = threaded.io();
+
+    const root_key = EcdsaKeyPair.generate(io);
+    const leaf_key = EcdsaKeyPair.generate(io);
+    const now = try parseTime(0x18, "20250601000000Z");
+
+    const root_der = try buildSignedP256(gpa, root_key, root_key, .{
+        .issuer_common_name = "ocsp root",
+        .subject_common_name = "ocsp root",
+        .serial = &[_]u8{0x80},
+        .not_before = "200101000000Z",
+        .not_after = "400101000000Z",
+        .is_ca = true,
+        .key_usage = KeyUsage.key_cert_sign,
+    });
+    defer gpa.free(root_der);
+    const root = try parse(root_der);
+
+    const good_der = try buildSignedP256(gpa, leaf_key, root_key, .{
+        .issuer_common_name = "ocsp root",
+        .subject_common_name = "good",
+        .serial = &[_]u8{0x81},
+        .not_before = "250401000000Z",
+        .not_after = "250801000000Z",
+    });
+    defer gpa.free(good_der);
+    const good = try parse(good_der);
+
+    const revoked_der = try buildSignedP256(gpa, leaf_key, root_key, .{
+        .issuer_common_name = "ocsp root",
+        .subject_common_name = "revoked",
+        .serial = &[_]u8{0x82},
+        .not_before = "250401000000Z",
+        .not_after = "250801000000Z",
+    });
+    defer gpa.free(revoked_der);
+    const revoked = try parse(revoked_der);
+
+    const unknown_der = try buildSignedP256(gpa, leaf_key, root_key, .{
+        .issuer_common_name = "ocsp root",
+        .subject_common_name = "unknown",
+        .serial = &[_]u8{0x83},
+        .not_before = "250401000000Z",
+        .not_after = "250801000000Z",
+    });
+    defer gpa.free(unknown_der);
+    const unknown = try parse(unknown_der);
+
+    const other_der = try buildSignedP256(gpa, leaf_key, root_key, .{
+        .issuer_common_name = "ocsp root",
+        .subject_common_name = "other",
+        .serial = &[_]u8{0x84},
+        .not_before = "250401000000Z",
+        .not_after = "250801000000Z",
+    });
+    defer gpa.free(other_der);
+    const other = try parse(other_der);
+
+    const single_responses = [_]OcspSingleResponseInput{
+        .{
+            .serial = &[_]u8{0x81},
+            .status = .good,
+            .this_update = "20250601000000Z",
+            .next_update = "20250701000000Z",
+        },
+        .{
+            .serial = &[_]u8{0x82},
+            .status = .revoked,
+            .revocation_time = "20250520000000Z",
+            .this_update = "20250601000000Z",
+            .next_update = "20250701000000Z",
+        },
+        .{
+            .serial = &[_]u8{0x83},
+            .status = .unknown,
+            .this_update = "20250601000000Z",
+        },
+    };
+
+    const algorithms = [_]OcspHashAlgorithm{ .sha1, .sha256 };
+    for (algorithms) |algorithm| {
+        const ocsp_der = try buildBasicOcspResponse(gpa, root_key, root, .{
+            .hash_algorithm = algorithm,
+            .produced_at = "20250601000000Z",
+            .responses = &single_responses,
+        });
+        defer gpa.free(ocsp_der);
+
+        var response = try parseOcspResponse(gpa, ocsp_der);
+        defer response.deinit(gpa);
+        try std.testing.expectEqual(OcspResponseStatus.successful, response.status);
+        const basic = response.basic orelse return error.TestUnexpectedResult;
+        try std.testing.expect(basic.verifySignedBy(root));
+        try std.testing.expectEqual(@as(usize, 3), basic.responses.len);
+
+        const good_result = try response.verifyForCertificate(good, root, now);
+        try std.testing.expectEqual(OcspCertStatus.good, good_result.status);
+        try std.testing.expect(good_result.revocation_time == null);
+
+        const revoked_result = try response.verifyForCertificate(revoked, root, now);
+        try std.testing.expectEqual(OcspCertStatus.revoked, revoked_result.status);
+        try std.testing.expectEqual(
+            try parseTime(0x18, "20250520000000Z"),
+            revoked_result.revocation_time.?,
+        );
+
+        const unknown_result = try response.verifyForCertificate(unknown, root, now);
+        try std.testing.expectEqual(OcspCertStatus.unknown, unknown_result.status);
+        try std.testing.expect(unknown_result.next_update == null);
+
+        try std.testing.expectError(
+            error.OcspCertIdMismatch,
+            response.verifyForCertificate(other, root, now),
+        );
+        try std.testing.expectError(
+            error.OcspNotYetValid,
+            response.verifyForCertificate(good, root, now - 1000),
+        );
+        try std.testing.expectError(
+            error.OcspExpired,
+            response.verifyForCertificate(good, root, now + 40 * std.time.s_per_day),
+        );
+
+        const tampered = try gpa.dupe(u8, ocsp_der);
+        defer gpa.free(tampered);
+        tampered[ocsp_der.len - 1] ^= 0x01;
+        var bad_response = try parseOcspResponse(gpa, tampered);
+        defer bad_response.deinit(gpa);
+        try std.testing.expectError(
+            error.OcspSignatureInvalid,
+            bad_response.verifyForCertificate(good, root, now),
+        );
+
+        var prefix: usize = 0;
+        while (prefix < ocsp_der.len) : (prefix += 1) {
+            if (parseOcspResponse(gpa, ocsp_der[0..prefix])) |parsed| {
+                var value = parsed;
+                value.deinit(gpa);
+                return error.TestUnexpectedResult;
+            } else |_| {}
+        }
+    }
+
+    var try_later = try parseOcspResponse(gpa, &[_]u8{ 0x30, 0x03, 0x0A, 0x01, 0x03 });
+    defer try_later.deinit(gpa);
+    try std.testing.expectEqual(OcspResponseStatus.try_later, try_later.status);
+    try std.testing.expect(try_later.basic == null);
+    try std.testing.expectError(
+        error.UnsuccessfulOcspResponse,
+        try_later.verifyForCertificate(good, root, now),
     );
 }

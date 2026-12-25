@@ -55,8 +55,8 @@ pub fn build(b: *std.Build) void {
             .flags = &.{"-std=c++17"},
         });
 
-        // Put the x64 runtime next to the executable so the bare file name
-        // also works when the process starts outside the repository root.
+        // Install the pinned x64 runtime next to the executable. The loader
+        // still requires an explicit path and verifies its SHA-256 first.
         b.installFile("third_party/openh264/win64/openh264-4.dll", "bin/openh264-4.dll");
     }
 

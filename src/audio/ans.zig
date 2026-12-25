@@ -1,7 +1,8 @@
 //! Spectral-subtraction noise suppression (ANS).
 //!
-//! Reference: the book's chapter 5 ANS section. The implementation is a
-//! streaming STFT:
+//! Provenance: toc-topic (4.4.3 ANS) + project-original. Spectral subtraction
+//! is a project-selected teaching method, not a claim about the book's chosen
+//! algorithm. The implementation is a streaming STFT:
 //!
 //!   * periodic Hann analysis window, 50% overlap, overlap-add synthesis;
 //!   * the first `calibration_frames` frames estimate the noise magnitude per

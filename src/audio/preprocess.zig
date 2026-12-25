@@ -1,7 +1,7 @@
 //! Simple AGC and VAD for interleaved PCM.
 //!
-//! Reference: the book's chapter 5 preprocessing section. These are teaching
-//! implementations, not broadcast-quality DSP:
+//! Provenance: toc-topic (4.4.2 AGC and 4.4.4 VAD) + project-original.
+//! These are teaching implementations, not broadcast-quality DSP:
 //!
 //!   * AGC is a block RMS tracker with attack/release smoothing and a gain
 //!     ramp inside each block, so gain changes do not produce hard steps.

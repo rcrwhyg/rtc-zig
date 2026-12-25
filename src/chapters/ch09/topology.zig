@@ -1,4 +1,4 @@
-//! Mesh, SFU and MCU cost comparison (book ch09 / 9.1-9.2).
+//! Mesh, SFU and MCU cost comparison (TOC ch09 / 9.1-9.3, project model).
 //!
 //! For N participants at a fixed video bitrate, the lesson computes the
 //! per-client uplink, total server bandwidth and a server CPU proxy for each

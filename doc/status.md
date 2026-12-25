@@ -2,19 +2,23 @@
 
 > 本文件记录**最后一次停止时的确切位置**。每次结束工作前更新它，换机器时先读它。
 > 最后更新：2026-12-25。工具链基线：**Zig 0.17.1**。
-> 代码断点：第 1-10 章全部移植完成；第 7 章运行时扩展完成；AI 协作、学习路线、
-> RFC 索引、macOS 构建、GitHub 开源准备和跨平台 CI 已拉通。
+> 代码断点：第 1-4 章参考主线已建立（含标准库替代、平台替换和明确缺口），
+> 第 5-10 章为原创 Zig 教学实现；第 7 章运行时扩展、AI 协作、学习路线、RFC
+> 索引、macOS 构建、GitHub 开源准备、跨平台 CI 和 P0 协议安全加固已拉通。
 > 最新提交：以 `git log -1 --oneline` 为准。公开主线为 GitHub
 > <https://github.com/rcrwhyg/rtc-zig>；Codeup 保留完整历史作为历史远端，
 > GitHub 使用独立、干净的初始历史。
+> 本轮未提交改动以 `git status` 为准；未提交内容不属于公开 HEAD。
 
 ## 现在在哪
 
-项目共 133 个 Zig 文件、62 门课程、392 个测试声明。macOS + Zig 0.17.1 已实测：
+项目共 134 个 Zig 文件、62 门课程、400 个测试声明。macOS + Zig 0.17.1 已实测：
 
-- `zig build test --summary all`：392/392 通过；
+- `zig build test --summary all`：400/400 通过；
+- `zig build test -Doptimize=ReleaseSafe` 与 `ReleaseFast`：通过；
 - `zig build verify`：测试、格式、课程清单和四个平台无关冒烟课程通过；
 - `zig build -Dtarget=x86_64-windows`：通过；
+- `python3 tools/check_rfc_status.py --offline` 与联网 RFC Editor 检查：通过；
 - `zig build compile-check -Dtarget=aarch64-linux-android` 与
   `-Dtarget=aarch64-ios`：通过；只编译对象，不要求移动 SDK；
 - `ch02/02`、`ch02/03`、`ch03/05`、`ch03/06`、`ch04/03`、`ch04/04`、
@@ -25,8 +29,14 @@ AI 协作入口现在是 `AGENTS.md` + `doc/ai/collaboration.md`。仓库内只�
 技能 `.agents/skills/rtc-chapter`；Zig、移植和协议通用工作流分别由全局
 `zig-0-17`、`rtc-media-zig-porting`、`rtc-protocol-engineering` 提供，避免
 “项目规则、项目技能、全局技能”三份指令漂移。学习路线见
-`doc/learning/README.md`，协议基线见 `doc/rfc/`。当前进入“补齐既有 RFC
-基线缺口，再做标准迁移”的阶段。
+`doc/learning/README.md`，协议基线见 `doc/rfc/`。P0 已完成 TURN channel/437/
+事务重放、外部输入 panic 清理和 OpenH264 固定哈希加载边界；当前进入“补齐
+运行时缺口，再做标准迁移”的阶段。
+
+完成度口径与支持矩阵以 [`roadmap.md`](roadmap.md) 为准：✅ 只表示模块/课程有
+实现和测试证据，不表示完整 RFC 一致性或所有平台原生运行。外部参考仓库有
+`Common/`、`ch01`-`ch04`，其中 `ch04` 只枚举音频设备；其余课程是按目录主题
+设计的项目原创实现。macOS/Linux/Android/iOS 的能力必须按矩阵分别表述。
 
 公开主线为 <https://github.com/rcrwhyg/rtc-zig>。随书 C++ 源码不内置，统一以
 外部仓库 <https://github.com/davidapp/rtcbook> 为参考；本仓库采用 Apache-2.0
@@ -53,7 +63,7 @@ git log -1 --oneline
 2. 首次验证：
 
 ```sh
-zig build verify               # 392/392 + fmt-check + CLI 冒烟
+zig build verify               # 400/400 + fmt-check + CLI 冒烟
 zig build run -- list | grep -c '^  ch'   # 62
 zig build -Dtarget=x86_64-windows
 ```
@@ -64,23 +74,26 @@ zig build -Dtarget=x86_64-windows
 |-----------|------------|
 | `ch02/02_capture_devices`、`ch02/03_capture_frames` | 打印 `UnsupportedPlatform` 并正常退出；采集后端只有 Media Foundation |
 | `ch02/04_capture_queue --synthetic` | **可运行**，合成生产者不依赖摄像头 |
-| `ch04/03_audio_devices`、`ch04/04_audio_capture`、`ch04/05_audio_render` | 打印 `UnsupportedPlatform` 并退出；音频设备后端只有 WASAPI |
+| `ch04/02_audio_devices`、`ch04/03_audio_capture`、`ch05/02_audio_render` | 打印 `UnsupportedPlatform` 并退出；音频设备后端只有 WASAPI |
 | `ch03/05_avi_decode`、`ch03/06_avi_playback`、`ch05/01_av_sync` | 打印 `UnsupportedPlatform` 并退出；`ch03/04_avi_player` 的容器解析不受影响 |
 | `tools/interop/` | 只保留 harness 源码；默认构建不依赖外部参考源码，也没有 `zig build interop*` 目标 |
 | `tools/sctp_auth_vectors.py`、`tools/sctp_vectors.py`、`tools/srtcp_vectors.js` 等 | 需要 Python 3 / Node，任何平台都能跑 |
 | VMAF/PESQ/POLQA、OpenSSL 链校验 | 外部工具验收，macOS 用 `brew install ffmpeg openssl`、`pip install pesq numpy`；不是课程运行的前置条件 |
 
-4. 从这里继续：先读 `doc/roadmap.md` 的阶段 B。首个协议任务仍是 X.509：
+4. 从这里继续：先读 `doc/roadmap.md` 的 `M1` 和 `P1-X509`。X.509 已完成
+   IPv4/IPv6 SAN、dNS/URI/iPAddress `nameConstraints`，以及 basic OCSP
+   响应解析/生成、CertID 匹配、good/revoked/unknown、时间窗口和签发者签名验证。
+   下一步是：
 
-- 目标：`src/rtc/x509.zig` 增加 nameConstraints（permitted/excluded subtree，dNSName/iPAddress/URI 匹配）、OCSP 基础响应（解析 + 用签发者公钥验证 + thisUpdate/nextUpdate + certStatus），以及 indirect CRL（CertificateIssuer 扩展）与 delta CRL（BaseCRLNumber/DeltaCRLIndicator）。
-- 新课程建议：`ch07/31_x509_constraints`（nameConstraints + OCSP）、`ch07/32_crl_indirect`（indirect + delta）；沿用 `ch07/19_dtls_chain` 的证书构造工具。
+- `src/rtc/x509.zig` 增加 indirect CRL（CertificateIssuer 扩展）与 delta CRL（BaseCRLNumber/DeltaCRLIndicator）；OCSP 的委托 responder EKU 授权、Nonce（RFC 9654）和 HTTP 传输列为后续独立工作。
+- 新课程建议：`ch07/31_x509_constraints`（nameConstraints 已可扩展到 OCSP）、`ch07/32_crl_indirect`（indirect + delta）；沿用 `ch07/19_dtls_chain` 的证书/OCSP 构造工具。
 - 按 `rtc-protocol-engineering`（若已安装）与 `doc/rfc/README.md` 工作；同步更新
   `doc/rfc/media-security.md`、`doc/rtc/advanced.md`、本文件、课程表和 roadmap。
   任何偏差明确记录，不静默修改。
 
 | 项目 | 状态 |
 |------|------|
-| Zig 0.17.1 工程、CLI、测试、格式化 | ✅ macOS 392/392 测试通过 |
+| Zig 0.17.1 工程、CLI、测试、格式化 | ✅ macOS 400/400 测试通过 |
 | `src/common/types.zig`、`bytes.zig` | ✅ |
 | `src/common/hex.zig` | ✅ 运行时十六进制编解码 + xxd 布局 |
 | `src/common/utf8.zig` | ✅ 严格 RFC 3629 校验、错误原因与字节偏移 |
@@ -112,19 +125,19 @@ zig build -Dtarget=x86_64-windows
 | `ch04/01_wav_info` | ✅ 生成 440 Hz → 编码 → 自解析；与 Python `wave` 一致 |
 | `src/audio/resample.zig` | ✅ 线性重采样；48k→16k 长度/过零测试 |
 | `src/audio/mixer.zig` | ✅ 增益/混音/钳位；削波前统计 |
-| `ch04/02_mix_resample` | ✅ 440+660 Hz → 混音 → 16k → 两个 WAV |
+| `ch05/03_mix_resample` | ✅ 440+660 Hz → 混音 → 16k → 两个 WAV |
 | `src/audio/device.zig`、`capture.zig`、`render.zig` | ✅ WASAPI 枚举/采集/渲染；f32 回调 |
-| `ch04/03_audio_devices` | ✅ 采集/渲染端点与默认设备 |
-| `ch04/04_audio_capture` | ✅ 采集 2 s → f32 WAV；198 包，峰值 1.080 |
-| `ch04/05_audio_render` | ✅ 440 Hz；97,056 帧/2 s，0 glitch |
+| `ch04/02_audio_devices` | ✅ 采集/渲染端点与默认设备 |
+| `ch04/03_audio_capture` | ✅ 采集 2 s → f32 WAV；198 包，峰值 1.080 |
+| `ch05/02_audio_render` | ✅ 440 Hz；97,056 帧/2 s，0 glitch |
 | `src/audio/preprocess.zig` | ✅ AGC（RMS+attack/release+限幅）与 VAD（能量+过零+hangover） |
-| `ch04/06_agc_vad` | ✅ 极静→响 0 削波；VAD 51% active，3 次切换 |
+| `ch04/04_agc_vad` | ✅ 极静→响 0 削波；VAD 51% active，3 次切换 |
 | `src/av/sync.zig` | ✅ 音频播放位置、媒体时间戳、wait/present/drop 调度 |
 | `ch05/01_av_sync` | ✅ 音频主时钟驱动 AVI；2 分钟 3604 帧 0 丢帧 |
 | `src/audio/aec.zig` | ✅ NLMS 回声消除、双讲冻结、有效参考预热 |
 | `src/audio/fft.zig` | ✅ 原地 radix-2 FFT/逆变换 |
 | `src/audio/ans.zig` | ✅ 512 点 STFT 谱减法、噪声标定与增益平滑 |
-| `ch05/02_aec_ans` | ✅ 稳态 ERLE 18.6 dB；双讲 1.03 s；噪声 −18.2 dB |
+| `ch04/05_aec_ans` | ✅ 稳态 ERLE 18.6 dB；双讲 1.03 s；噪声 −18.2 dB |
 | `src/file/jpeg.zig` | ✅ baseline 8-bit、4:4:4/4:2:2/4:2:0、RSTn、浮点 IDCT |
 | `ch06/02_jpeg_viewer` | ✅ 32×32 4:4:4 与 ffmpeg 逐像素最大差 3 |
 | `src/codec/deflate.zig` | ✅ raw/zlib/gzip、fastest/default/best；Python 双向解压 |
@@ -216,7 +229,7 @@ WASAPI 实测：采集设备 f32/48 kHz/2 ch，引擎周期 480 帧（10 ms）�
 
 音画同步实测（`example.avi` 640×360@30 + Realtek 扬声器 48 kHz f32，缓冲 1056 帧）：60 帧 2 s 全部呈现、0 丢帧，偏差 min -3.3 / avg 7.7 / max 33.3 ms。901 帧 × 4 遍 120.1 s：3604 呈现、0 调度丢弃、0 队列丢弃，偏差 min -5.0 / avg 7.9 / max 35.0 ms；音频设备时钟相对单调时钟漂移 -11.5 ms（min -14.8 / max 6.8），视频紧跟音频，偏差不发散。`--late-drop-ms 1 --tolerance-ms 0` 时 100 帧丢 94、呈现 6，丢帧路径可观测。
 
-AEC/ANS 实测（`ch05/02_aec_ans`，48 kHz 单声道 f32，5 s）：回声路径为 80 样本延迟/0.6 增益 + 37 样本反射/−0.25 增益，256 taps NLMS 在双讲前稳态 **ERLE 18.6 dB**；3.0–4.0 s 近端 440 Hz 使双讲冻结 49,628 样本（1.03 s），近端 RMS mic 0.1815 / AEC 0.1529 / ANS 0.1489；最后 0.5 s 噪声尾部从 AEC 0.01160 降到 ANS 0.00143（**18.2 dB**）。四个 32-bit float WAV 可直接用 Audacity/sox 对照。
+AEC/ANS 实测（`ch04/05_aec_ans`，48 kHz 单声道 f32，5 s）：回声路径为 80 样本延迟/0.6 增益 + 37 样本反射/−0.25 增益，256 taps NLMS 在双讲前稳态 **ERLE 18.6 dB**；3.0–4.0 s 近端 440 Hz 使双讲冻结 49,628 样本（1.03 s），近端 RMS mic 0.1815 / AEC 0.1529 / ANS 0.1489；最后 0.5 s 噪声尾部从 AEC 0.01160 降到 ANS 0.00143（**18.2 dB**）。四个 32-bit float WAV 可直接用 Audacity/sox 对照。
 
 JPEG/MP4 实测：`file/jpeg.zig` 对 ffmpeg 生成的 32×32 4:4:4 样本解码，与 ffmpeg RGB 输出逐像素最大差 **3**；4:2:0 纯红 16×16 平均 (254,0,0)。`file/mp4.zig` 对 160×120、10 帧的 `avc1` 样本输出 10 个样本、1 个关键帧、每个样本 1024 时间单位，所有 `offset + size` 都在 5,389 字节文件内。测试样本在 `testdata/jpeg`、`testdata/mp4`。
 
@@ -246,7 +259,7 @@ SCTP 实测（`ch07/09_sctp`）：INIT/INIT-ACK 各 52 B（tag `0xa1a1a1a1` / `0
 
 ## 下一步做什么
 
-**音视频同步已完成**
+**音视频同步项目模块已完成**
 
 1. `av/sync.zig`：`AudioClock` 把设备写入帧数换算为播放位置；`Scheduler` 决定 `wait` / `present` / `drop`。
 2. `ch05/01_av_sync`：先解码首帧再启动主时钟，解码线程由阻塞队列反压；2 分钟实测偏差不发散。
@@ -260,19 +273,19 @@ SCTP 实测（`ch07/09_sctp`）：INIT/INIT-ACK 各 52 B（tag `0xa1a1a1a1` / `0
 4. `src/video/color_exact_vectors.txt`：1372 条独立向量（4 组 × 343），由 `tools/color_exact_vectors.py` 生成，测试断言逐字节一致。
 5. `convert.zig` 的默认路径仍是 `bt601_limited`，exact 需要显式选择，避免静默改变课程输出。
 
-**AEC/ANS 已完成**
+**AEC/ANS 项目实验已完成**
 
-1. `audio/aec.zig`：NLMS + 双讲冻结；`audio/fft.zig` + `audio/ans.zig`：512 点 STFT 谱减法。
-2. `ch05/02_aec_ans`：合成回声/噪声、四个 WAV、ERLE 与噪声抑制统计。
+1. `audio/aec.zig`：项目自选 NLMS + 双讲冻结；`audio/fft.zig` + `audio/ans.zig`：项目自选 512 点 STFT 谱减法。二者不是书中算法复现。
+2. `ch04/05_aec_ans`：合成回声/噪声、四个 WAV、ERLE 与噪声抑制统计。
 3. ANS 需要纯噪声标定段；AEC 只处理单通道线性回声，限制见 `doc/rtc/audio.md` 5.6。
 
-**第 6 章已完成**
+**目录第 6 章主题的项目课程清单**
 
 1. `codec/deflate.zig`：raw/zlib/gzip，Python 双向解压；`ch06/01_deflate`。
 2. `file/jpeg.zig`：baseline 4:4:4/4:2:2/4:2:0；`ch06/02_jpeg_viewer`。
 3. `file/mp4.zig`：box 树 + 样本表；`ch06/03_mp4_info`。
 
-**第 7 章实现清单**
+**目录第 7 章主题的项目实现清单**
 
 1. `rtc/sdp.zig` + `ch07/02_sdp`：解析、答案生成、Offer/Answer 交集。
 2. `rtc/stun.zig` + `ch07/03_stun`：Binding、XOR-MAPPED-ADDRESS。
@@ -302,9 +315,9 @@ SCTP 实测（`ch07/09_sctp`）：INIT/INIT-ACK 各 52 B（tag `0xa1a1a1a1` / `0
 26. `rtc/turn.zig` 的 stateless nonce（24 字符 hex，HMAC 截断）、EVEN-PORT/RESERVATION-TOKEN、Connect/ConnectionBind/ConnectionAttempt 编解码；`rtc/turn_server.zig` 的多用户密钥、401/438/441/486/442、配额、偶数端口预留、RFC 6062 连接状态机；`ch07/26_turn_auth`、`ch07/27_turn_tcp`。
 27. `rtc/sctp.zig` 的 AUTH chunk（RFC 4895）、Keyring、HEARTBEAT-ACK、add-streams；`rtc/sctp_runtime.zig` 的 `PathMtu`、`Path`/`PathSet`、`applyOutgoingReset`/流上限；`ch07/28_sctp_auth`、`ch07/29_sctp_paths`、`ch07/30_sctp_reconfig`。MAC 用 `tools/sctp_auth_vectors.py` 独立复算。
 
-**第 7 章已完成**。运行时已补齐：ICE 的 UDP/角色冲突/consent/restart/TCP 候选、TURN 中继/认证/配额/EVEN-PORT/TCP allocation、SCTP 拥塞控制/重传定时器/流复位/FORWARD-TSN/AUTH/多路径/PMTU/add-streams。当前仍需补齐 TURN 控制连接 TLS 与入站 peer 运行时、SCTP I-DATA/AUTH 密钥管理 chunk、X.509 nameConstraints/OCSP/间接与 delta CRL。
+**目录第 7 章主题的项目课程主线已可运行**。运行时已补齐：ICE 的 UDP/角色冲突/consent/restart/TCP 候选、TURN 中继/认证/配额/EVEN-PORT/TCP allocation、SCTP 拥塞控制/重传定时器/流复位/FORWARD-TSN/AUTH/多路径/PMTU/add-streams，以及 X.509 IPv4/IPv6 SAN、dNS/URI/iPAddress nameConstraints 和 basic OCSP 响应。当前仍需补齐 TURN 控制连接 TLS 与入站 peer 运行时、SCTP I-DATA/AUTH 密钥管理 chunk、X.509 间接与 delta CRL，以及 OCSP 委托 responder/Nonce/传输层。
 
-**第 9-10 章已完成**
+**目录第 9-10 章主题的项目课程已可运行**
 
 1. `pipeline.zig`：同步有界通道与三种丢弃策略；`ch09/01_pipeline` 对比背压与新鲜度。
 2. `ch09/02_topology`：Mesh/SFU/MCU 的客户端上行、服务器带宽与 CPU 代理。
@@ -315,12 +328,16 @@ SCTP 实测（`ch07/09_sctp`）：INIT/INIT-ACK 各 52 B（tag `0xa1a1a1a1` / `0
 **下一阶段：基线补齐与标准迁移**
 
 本轮已完成基线稳定化：Zig 0.17.1、macOS 修复与验证、AI 协作重构、学习路线、
-RFC 索引和状态文档校准。后续顺序见 [`roadmap.md`](roadmap.md)：
+RFC 索引、状态文档校准和 P0 协议加固。后续工作按 [`roadmap.md`](roadmap.md)
+的稳定 ID 执行：
 
-1. 补齐当前基线：X.509 约束/OCSP/CRL、TURN TLS/入站 peer、SCTP I-DATA/AUTH
-   密钥管理、SRTP KeySchedule 集成、ICE 事件循环与 RFC 8888 CCFB；
-2. 单独规划 STUNbis、TURNbis、SCTPbis、SDPbis 和 DTLS 1.3 迁移；
-3. 再做 macOS/Linux 原生后端、Opus/fMP4、真实 SFU 子集与跨平台自动验证。
+1. `M1` 补齐当前协议基线：`P1-X509` → `P1-TURN` → `P1-SCTP` → `P1-SRTP` →
+   `P1-ICE` → `P1-RTCP`；
+2. `M2` 先确认 `P0-WIN`，再做 `P1-MAC`（AVFoundation/CoreAudio）和 `P2-LINUX`
+   （V4L2/ALSA）；Android/iOS 保持 `P3-MOBILE` 编译门禁与接口设计；
+3. `M3` 处理 Zig 0.17 债务、模块拆分、OOM/fuzz 和外部互操作；
+4. `M4` 再逐项迁移 SDP/STUN/TURN/SCTP/DTLS 1.3 标准，保留旧基线测试；
+5. `M5` 最后扩展 Opus/fMP4/真实 SFU 子集和质量门禁。
 
 ## 换机器怎么接上
 
@@ -328,7 +345,7 @@ RFC 索引和状态文档校准。后续顺序见 [`roadmap.md`](roadmap.md)：
 git clone https://github.com/rcrwhyg/rtc-zig.git
 cd rtc-zig
 zig version                  # 必须是 0.17.1，见 .zigversion
-zig build verify             # 392/392 + fmt-check + CLI 冒烟
+zig build verify             # 400/400 + fmt-check + CLI 冒烟
 zig build run -- list        # 应列出 62 门课程
 ```
 
@@ -358,10 +375,10 @@ zig build run -- list        # 应列出 62 门课程
 | JPEG 只支持 baseline | 渐进式/算术编码/CMYK/12-bit 返回 `error.Unsupported` | `src/file/jpeg.zig` 顶部 |
 | MP4 只支持非分片文件 | `moof`/fMP4 未实现 | `src/file/mp4.zig` 顶部 |
 | DEFLATE 压缩结果不与 zlib 逐字节相同 | 位流允许不同块划分；以互相解压验证 | `doc/rtc/advanced.md` 1.1 |
-| STUN/TURN 已支持长期凭据、nonce 生命周期与多用户 | 非长期凭据机制、SASLprep、事务重传缓存未实现 | `src/rtc/stun.zig` 顶部 |
+| STUN/TURN 已支持长期凭据、nonce 生命周期、多用户和成功 Allocate 响应重放 | 非长期凭据机制、SASLprep、非 Allocate 通用事务缓存未实现 | `src/rtc/stun.zig` 顶部、`src/rtc/turn_server.zig` 顶部 |
 | ICE 已支持真实 UDP、角色冲突、consent、restart 与 TCP 候选 | TURN 候选的自动收集与常驻事件循环未做；检查仍由课程脚本驱动 | `src/rtc/ice.zig` 顶部 |
 | TURN 已支持 UDP 中继、认证/配额、EVEN-PORT 与 TCP allocation | 控制连接未用 TLS；入站 peer 连接只有状态机（`incomingPeer`），课程未铺进站运行时；权限按 IP 存储 | `src/rtc/turn_server.zig` 顶部 |
-| 重复 Allocate 被当作刷新处理 | RFC 5766 §6.2 对已占用的 5-tuple 要求 437（重传靠事务缓存去重）；本项目保留刷新语义，但更换 transport 时仍回 437，并已拒绝跨用户名抢占（441） | `src/rtc/turn_server.zig` 顶部 |
+| 重复 Allocate 与 channel 范围已对齐 RFC 8656/RFC 7983 | 同事务重传精确重放原成功响应；不同事务返回 437；channel 仅允许 `0x4000..0x4FFF`，`0x5000..0xFFFF` 拒绝 | `src/rtc/turn.zig`、`src/rtc/turn_server.zig` |
 | SCTP 已有发送端运行时 | 单路径、无 I-DATA；AUTH 只支持预共享密钥（HMAC ID 0 密钥管理未处理）；PMTU 用二分探针而非 ICMP | `src/rtc/sctp_runtime.zig` 顶部 |
 | SCTP 已实现流复位与 FORWARD-TSN | 只做 OUT-REQ/RESP；IN-REQ 只编解码，SSN/TSN 重置与增加流已在运行时提供 | `src/rtc/sctp.zig` 顶部 |
 | 拥塞控制是简化版 | 窗口斜率而非 GCC 趋势线；无 BBR/启动/排空状态 | `src/rtc/congestion.zig` 顶部 |
@@ -370,7 +387,7 @@ zig build run -- list        # 应列出 62 门课程
 | 流水线是同步模型 | 无线程/锁；背压由调用方显式重试 | `src/rtc/pipeline.zig` 顶部 |
 | 指标课程用合成数据 | 非真实抓包/端到端；VMAF/PESQ/POLQA 改为外部工具验收（[`quality-external.md`](rtc/quality-external.md)），不自研 | `src/rtc/metrics.zig` 顶部 |
 | SSIM 用 8×8 均匀块 | 不是 ffmpeg 的 11×11 高斯；跨工具数值不可直接比 | `src/rtc/metrics.zig` 顶部 |
-| DTLS 证书链已支持有效期/CA 位/keyUsage/pathLen/SAN/CRL | 未做 nameConstraints、OCSP、间接/delta CRL；名字链按 CN 比较；SAN 不匹配 IPv6 字面量 | `src/rtc/x509.zig` 顶部 |
+| DTLS 证书链已支持有效期/CA 位/keyUsage/pathLen/SAN/nameConstraints/CRL/OCSP basic | nameConstraints 支持 dNS/URI/iPAddress 和 IPv4/IPv6；OCSP 支持 CertID/状态/时间/签发者签名，未做委托 responder EKU、Nonce 与 HTTP；间接/delta CRL 未做；名字链仍按 CN 比较 | `src/rtc/x509.zig` 顶部 |
 | SRTP/SRTCP 支持 AES-CM/HMAC-SHA1、AES-128/256-GCM、MKI 与非零 KDR | MKI 在 AEAD 档位于 GCM tag 之后；KDR 需调用方把 `keysFor(index)` 放进 `Context`（未自动集成）；AES-f8 未实现 | `src/rtc/srtp.zig` 顶部 |
 | RTCP 反馈的 RFC 8888 CCFB（FMT=11）未实现 | WebRTC 部署的 TWCC 已覆盖；按 SSRC 的 CCFB 未做 | `src/rtc/rtcp_fb.zig` 顶部 |
 | 活体互通用的是控制台客户端/服务端，不是原 WTL 程序 | 未覆盖 GUI 交互层 | `doc/rtcbook/hello-protocol.md` 10.1 |
@@ -387,3 +404,6 @@ zig build run -- list        # 应列出 62 门课程
 | 采集课程不渲染窗口 | 只输出帧率与 PPM/I420 | `doc/rtcbook/chapter-map.md` 第 2 章 |
 | 上游只有 32 位 OpenH264 DLL | x64 CLI 加载会报 193，已下载官方 x64 构建 | `third_party/openh264/README.md` |
 | 播放不处理显示顺序重排 | B 帧按解码输出顺序消费 | `doc/rtc/video.md` 第 7 节 |
+| Zig 0.17 工程债务 | 10 处 `std.fmt.allocPrint`、Windows 系统库未显式关闭 pkg-config、WASAPI `shared_error` 全局状态、stub `unreachable`、多个协议文件超过 1200 行 | `roadmap.md` `M3`、`P2-ZIGAPI`、`P2-MODULES` |
+| 外部字节解析器缺少 OOM/fuzz 门禁 | 未系统使用 `std.testing.checkAllAllocationFailures`，尚未建立 property/fuzz 与定期外部互通任务 | `roadmap.md` `M3`、`P2-ALLOC`、`P2-INTEROP` |
+| Hello 服务端停止语义可能阻塞 | 0.17 Windows 后端限制下，`stop` 等待客户端断开；缺少可取消关闭路径 | `src/protocol/hello_server.zig` 顶部、`roadmap.md` `P2-RUNTIME` |

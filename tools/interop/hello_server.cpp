@@ -3,7 +3,7 @@
 // This runs the real `DTCPServer` from `davidapp/rtcbook/Common/Net/DTCPServer.cpp`
 // with `DHelloServer::Process` as its receive sink. The GUI is replaced by a
 // console that runs for a fixed number of seconds; everything below the sink
-// is the book's code.
+// is the upstream reference code.
 //
 // Usage:
 //   hello_server <port> <seconds>

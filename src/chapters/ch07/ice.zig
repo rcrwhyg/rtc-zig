@@ -1,4 +1,4 @@
-//! ICE candidate gathering and connectivity checks (book ch07 / 7.3).
+//! ICE candidate gathering and connectivity checks (TOC ch07 / 7.3).
 //!
 //! Builds a controlling agent's candidate set, orders and prunes the
 //! checklist, runs simulated checks (including triggered unfreezing), and
@@ -183,7 +183,7 @@ fn makeCandidate(
         .foundation = try ice.computeFoundation(gpa, kind, transport, foundation_base, server),
         .component = component,
         .transport = transport,
-        .priority = ice.candidatePriority(kind, local_preference, component),
+        .priority = try ice.candidatePriority(kind, local_preference, component),
         .address = address,
         .kind = kind,
         .base_address = base,

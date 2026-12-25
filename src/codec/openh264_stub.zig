@@ -8,8 +8,9 @@ pub const Decoder = struct {
         return "OpenH264 decoding is only implemented on Windows";
     }
 
-    pub fn init(gpa: std.mem.Allocator, dll_path: ?[]const u8) !Decoder {
+    pub fn init(gpa: std.mem.Allocator, io: std.Io, dll_path: []const u8) !Decoder {
         _ = gpa;
+        _ = io;
         _ = dll_path;
         return error.UnsupportedPlatform;
     }

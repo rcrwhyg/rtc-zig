@@ -19,6 +19,18 @@
 | ♻️ | 由 Zig 标准库替代，无需移植 |
 | 🖥️ | 依赖平台 API，需要通过 C 互操作实现 |
 
+为避免把“有课程”误读为“完整标准或全平台支持”，本表同时使用以下完成度标签：
+
+| 标签 | 含义 |
+|------|------|
+| 参考移植 | 对照 `davidapp/rtcbook` 的可观察行为实现，并记录差异 |
+| 标准库替代 | 使用 Zig 标准库已有能力，不机械复制 C++ |
+| 平台替换/后端 | 保留统一接口，改用另一套平台 API；其他平台可能仍是 stub |
+| 原创扩展 | 上游没有可运行工程，按已核实目录主题和公开标准独立设计 |
+| 计划中 | 尚未实现；状态不能写成完成 |
+
+表中 ✅ 只表示“当前仓库可编译、有测试或可运行课程”，不等于所有平台都有原生后端。
+
 ## 1. 公共层（Common/）
 
 ### 1.1 基础类型与配置
@@ -84,16 +96,16 @@
 | `Common/Video/DRenderQueue.h/.cc` | 渲染帧队列/同步 | `src/video/render_queue.zig` | ✅ | 有界队列 + 丢帧策略 + `Pacer`；上游无上限与节奏 |
 | `Common/Video/DVideoCapture.*` | 采集抽象 | `src/video/capture.zig` | ✅ | 设备枚举、打开、I420 回调；上游这个类本身是空的 |
 | `Common/COMBridge/*` | Windows DirectShow 采集 | `src/video/platform/windows_mf.zig` | ✅ | 改用 Media Foundation Source Reader；`@cImport` 在 0.17 已移除，用 `addTranslateC` |
-| `Common/OCBridge/*` | macOS/iOS AVFoundation | `src/video/platform/stub.zig` | 🖥️/⬜ | 接口已就位，后端后续 |
+| `Common/OCBridge/*` | macOS/iOS AVFoundation | `src/video/platform/stub.zig` | ⬜ | 统一接口已就位；macOS/iOS 后端后续，当前非 Windows 返回 `UnsupportedPlatform` |
 | `Ref/libyuv/*` | YUV 参考实现 | 自行实现 + 测试向量 | ✅ | 不移植 libyuv 汇编；颜色矩阵/转换有独立测试 |
 
 ### 1.6 音频
 
 | C++ | 作用 | Zig 对应 | 状态 | 说明 |
 |-----|------|----------|------|------|
-| 第 4 章采集 | WASAPI/CoreAudio/AAudio | `src/audio/capture.zig` + `platform/wasapi.zig` | ✅/🖥️ | Windows 共享模式 f32；回调取帧 |
-| 第 5 章渲染 | 平台输出 | `src/audio/render.zig` + `platform/wasapi.zig` | ✅/🖥️ | 回调填 f32；统计 glitch |
-| 设备枚举 | WASAPI 端点 | `src/audio/device.zig` | ✅/🖥️ | 采集/渲染分开，标出默认设备 |
+| 第 4 章采集 | WASAPI / CoreAudio / AAudio | `src/audio/capture.zig` + `platform/wasapi.zig` | ✅ Windows / ⬜ macOS・Linux・移动端 | Windows 共享模式 f32；回调取帧；CoreAudio/AAudio/ALSA 尚未实现 |
+| 第 5 章渲染 | 平台输出 | `src/audio/render.zig` + `platform/wasapi.zig` | ✅ Windows / ⬜ 其他平台 | Windows 回调填 f32；统计 glitch；其他平台当前返回 `UnsupportedPlatform` |
+| 设备枚举 | WASAPI 端点 | `src/audio/device.zig` | ✅ Windows / ⬜ 其他平台 | 采集/渲染分开，标出默认设备；非 Windows 仍是 stub |
 | WAV | RIFF/WAVE 读写 | `src/audio/wav.zig` | ✅ | 上游无对应代码；解析/写入均自行实现，严格校验格式字段 |
 | 音频格式与帧 | PCM 格式、帧几何 | `src/audio/format.zig`、`frame.zig` | ✅ | 交错布局；u8/s16/s24/s32/f32 |
 | 测试信号 | 正弦波生成 | `src/audio/tone.zig` | ✅ | S16/F32；用于无样本文件的课程 |
@@ -101,7 +113,8 @@
 | 重采样 | 线性/多相 | `src/audio/resample.zig` | ✅ | 线性插值；48k→16k 长度/过零测试 |
 | 混音与限幅 | 增益/相加/钳位 | `src/audio/mixer.zig` | ✅ | 削波前统计峰值与超限样本数 |
 
-**说明**：上游没有音频公共层，也没有 Windows 音频工程；第 4-5 章的 Zig 模块均按书中的格式与接口自行设计。
+**说明**：上游没有音频公共层，也没有 Windows 音频工程；第 4-5 章的 Zig 模块均为
+项目原创。课程章节归属只对应目录主题，具体算法不声称来自书籍正文。
 
 ### 1.7 文件格式
 
@@ -111,10 +124,10 @@
 | `Common/File/DJpegFile.*` | JPEG（C++ 中为占位） | `src/file/jpeg.zig` | ✅ | baseline 8-bit、4:4:4/4:2:2/4:2:0、RSTn、RGB24；ffmpeg 对照；`ch06/02_jpeg_viewer` |
 | `Common/File/DAVIFile.*` | AVI（C++ 中为占位） | `src/file/avi.zig` | ✅ | 上游只是 OpenCV 包装，本移植自行实现 RIFF 解析；见第 3 章说明 |
 | `Common/File/DMP4File.*` | MP4（占位） | `src/file/mp4.zig` | ✅ | box 树 + 样本表；`ch06/03_mp4_info` |
-| `Common/File/DFLVFile.*` | FLV（占位） | `src/file/flv.zig` | ⬜ | 选做 |
-| `Common/File/DZipFile.*` | ZIP（占位） | `std.compress.flate` + 手写 ZIP 目录 | ✅/⬜ | Deflate 已完成；ZIP 容器需自己解析 |
+| `Common/File/DFLVFile.*` | FLV（占位） | `src/file/flv.zig` | ⬜ | 计划中，尚无实现 |
+| `Common/File/DZipFile.*` | ZIP（占位） | `std.compress.flate` + 待实现 ZIP 目录解析 | ⬜ | 仅 Deflate 已封装，ZIP 容器解析仍计划中 |
 | `Third/FFmpeg/*` | FFmpeg 封装 | 暂不引入 | ⬜ | 只有第 6 章以后需要，且会引入 C 依赖 |
-| `Third/OpenH264/*` | H.264 编解码 | `src/codec/h264.zig` + `openh264_shim.c` | ✅ | 运行时加载 x64 DLL；上游只带 32 位二进制，见 `third_party/openh264` |
+| `Third/OpenH264/*` | H.264 编解码 | `src/codec/h264.zig` + `openh264_shim.c` | ✅ Windows | 固定 SHA-256、规范化绝对路径后加载 x64 DLL；上游只带 32 位二进制，见 `third_party/openh264` |
 
 ### 1.8 测试、脚本与第三方
 
@@ -145,7 +158,7 @@
 - `DReadBuffer` 不检查越界；Zig 版必须返回错误。
 - BufferViewer/TextViewer 的 Windows 对话框不移植，改为 CLI/ANSI 输出，保持“观察字节”的教学目标。
 - `ToHexList` 在 C++ 中每行末尾多一个空格，并在结尾多一个空行；Zig 版默认保留行尾空格、不复制空行，`DumpOptions.legacy_trailing_newline = true` 可复原上游的空行。
-- BufferViewer 新增 `xxd` 布局输出（书中截图的可复制版本），已与 `xxd` 逐字节对照。
+- BufferViewer 新增 `xxd` 布局输出，已与 `xxd` 逐字节对照。
 - TextViewer 的校验比上游 `DUTF8::isUTF8` 更严格：拒绝 5/6 字节形式、过长编码、代理区、超出 U+10FFFF；并把输入当作字节切片而不是 NUL 结尾字符串。这是有意偏差。
 - TextViewer 只实现 UTF-8 ⇄ UTF-16LE；GBK 需要码表或平台 API，暂不实现，`--encodings` 会显式说明。
 
@@ -155,8 +168,8 @@
 |----------|------|----------------|------|
 | `ch02/01_BitmapViewer` | BMP 解析与显示 | `src/chapters/ch02/bitmap_viewer.zig` + `file/bmp.zig` | ✅ |
 | `ch02/02_CaptureDevice*` | 采集设备枚举 | `src/chapters/ch02/capture_devices.zig` + `video/capture.zig` | ✅ |
-| `ch02/03_AVCapture*` / `03_Camara1Capture` / `03_DSCapture` | 各平台采集 | 统一接口 + Windows Media Foundation 后端 | ✅/🖥️ |
-| `ch02/04_AVCapture*` / `04_Camara1Capture` / `04_DSCapture` | 定时器与帧管理 | `src/chapters/ch02/capture_queue.zig` + `video/render_queue.zig` | ✅/🖥️ |
+| `ch02/03_AVCapture*` / `03_Camara1Capture` / `03_DSCapture` | 各平台采集 | 统一接口 + Windows Media Foundation 后端 | ✅ Windows / ⬜ Apple・Android |
+| `ch02/04_AVCapture*` / `04_Camara1Capture` / `04_DSCapture` | 定时器与帧管理 | `src/chapters/ch02/capture_queue.zig` + `video/render_queue.zig` | ✅ Windows / ⬜ Apple・Android |
 | `ch02/04_Time` | 时间戳与计时 | `common/time.zig` | ✅ |
 | `ch02/04_SteadyClock` | 单调时钟 | `std.Io.Clock.awake` | ♻️ |
 | `ch02/04_SystemClock` | 墙钟 | `std.Io.Clock.real` | ♻️ |
@@ -177,7 +190,7 @@
 | 上游示例 | 主题 | Zig 课程/模块 | 状态 |
 |----------|------|----------------|------|
 | `ch03/01_RenderQueue` | 渲染队列 | `src/chapters/ch03/render_queue.zig` | ✅ |
-| `ch03/02_Render_win` / `_mac` | 平台渲染 | `video/renderer.zig` + 平台后端 | 🖥️ |
+| `ch03/02_Render_win` / `_mac` | 平台渲染 | 待建立统一 `video/renderer.zig` + 平台后端 | ⬜ |
 | `ch03/03_GLUT` | OpenGL/GLUT | 软件渲染器或后续接 GLFW/SDL | ⬜ |
 | `ch03/04_AVIPlayer` | AVI 解析与播放 | `file/avi.zig` + `ch03/avi_player.zig` | ✅ |
 
@@ -196,29 +209,38 @@
 | 正弦波测试信号 | `audio/tone.zig` | ✅ |
 | 重采样 | `audio/resample.zig` | ✅ |
 | 混音/增益/限幅 | `audio/mixer.zig` | ✅ |
-| 设备枚举 | `audio/device.zig` + WASAPI/CoreAudio/AAudio | ✅ Windows |
-| 采集 | `audio/capture.zig` | ✅ Windows |
-| 渲染 | `audio/render.zig` | ✅ Windows |
+| 设备枚举 | `audio/device.zig` + WASAPI（CoreAudio/AAudio/ALSA 计划中） | ✅ Windows only |
+| 采集 | `audio/capture.zig` + WASAPI | ✅ Windows only |
+| 渲染 | `audio/render.zig` + WASAPI | ✅ Windows only |
 | AEC/AGC/ANS/VAD | `audio/aec.zig`、`ans.zig`、`preprocess.zig` + `fft.zig` | ✅ AGC/VAD/AEC/ANS |
 | 音视频同步 | `av/sync.zig` | ✅ 音频主时钟、等待/丢帧调度 |
 
 **WASAPI 实测**：本机 `SetEventHandle` 返回 `E_ACCESSDENIED`，后端改用 1 ms 轮询。采集 2 秒得到 198 个包（480 帧/包）、QPC 跨度 1.970 s、峰值 1.080；渲染 2 秒写入 97,056 帧（2.022 s）、0 glitch。细节见 `doc/rtc/audio.md` 3.4。
 
-**课程**：`ch04/03_audio_devices`、`ch04/04_audio_capture`、`ch04/05_audio_render`、`ch04/06_agc_vad`、`ch05/01_av_sync`、`ch05/02_aec_ans`。
+**课程**：`ch04/02_audio_devices`、`ch04/03_audio_capture`、`ch04/04_agc_vad`、
+`ch04/05_aec_ans`、`ch05/01_av_sync`、`ch05/02_audio_render`、
+`ch05/03_mix_resample`。
 
-**上游缺陷**：BT.709 limited 的蓝色系数、G/R 取整等已逐项登记在 [`reference-defects.md`](reference-defects.md)，移植完成后集中修复。
+**上游缺陷**：BT.709 limited 的蓝色系数、G/R 取整等已逐项登记在 [`reference-defects.md`](reference-defects.md)；legacy 路径保留兼容基准，精确修复由 `bt709_exact` 提供。
 
 **音画同步实测**：`example.avi` 901 帧 × 4 遍、48 kHz f32 渲染设备，120.1 秒内 3604 帧全部呈现，0 丢帧；A/V 偏差 min -5.0 / avg 7.9 / max 35.0 ms。音频设备时钟相对单调时钟漂移 -11.5 ms（min -14.8 / max 6.8），但视频紧跟音频主时钟，偏差不发散。
 
 **AGC/VAD 实测**：极静段增益升到 7.96，响段降到 0.28，输出 RMS 稳定在 0.10 附近，0 削波；VAD 200 块中 102 块 active（含 2 块 hangover），3 次切换。
 
-**AEC/ANS 实测**：`ch05/02_aec_ans` 合成 5 秒、48 kHz 单声道，回声为 80 样本延迟/0.6 增益 + 37 样本反射/−0.25 增益。256 taps NLMS 稳态 ERLE **18.6 dB**；双讲冻结 49,628 样本（1.03 s，约等于近端时长）；谱减法在噪声尾部把 RMS 从 0.01160 降到 0.00143（**18.2 dB**）。上游没有 AEC/ANS 参考代码，本实现按书中概念独立完成，因此不进入上游偏差登记。
+**AEC/ANS 实测**：`ch04/05_aec_ans` 合成 5 秒、48 kHz 单声道，回声为 80 样本
+延迟/0.6 增益 + 37 样本反射/−0.25 增益。256 taps NLMS 稳态 ERLE **18.6 dB**；
+双讲冻结 49,628 样本（1.03 s，约等于近端时长）；谱减法在噪声尾部把 RMS 从
+0.01160 降到 0.00143（**18.2 dB**）。上游没有 AEC/ANS 参考代码；NLMS 和谱减法是
+项目原创选择，不声称书中使用了这两个算法。
 
 **混音/重采样实测**：440+660 Hz、48 kHz、1 秒，混音后峰值 0.953、RMS 0.500；48k→16k 重采样后过零次数仍为 1319；1.5 倍增益时 45,760 个样本削波，重采样文件峰值被钳到 1.000。
 
-**课程**：`ch04/01_wav_info`（生成/解析）、`ch04/02_mix_resample`（混音/重采样）。
+**课程**：`ch04/01_wav_info`（生成/解析）、`ch05/03_mix_resample`（混音/重采样）。
 
 ## 6. 第 6-10 章（无上游示例）
+
+**本节全部是原创教学扩展，不是上游 C++ 工程的逐行移植。** 状态列表示 Zig 侧课程
+和模块的实现程度，不代表完整标准或生产级实现。
 
 | 章节 | 计划模块 | 验证方式 | 状态 |
 |------|----------|----------|------|
@@ -229,7 +251,7 @@
 | 6 音频编解码 | `codec/opus.zig`（格式/封装优先） | 解析 Ogg/Opus 包 | ⬜ |
 | 7 信令/SDP | `rtc/sdp.zig` | ✅ 解析/序列化、Offer/Answer 交集与答案生成 |
 | 7 STUN/TURN/ICE | `rtc/stun.zig`、`rtc/ice.zig`、`rtc/turn.zig`、`rtc/turn_server.zig` | ✅ STUN Binding + MI/FP；ICE 候选/配对/检查 + 角色冲突/consent + restart/TCP 候选（RFC 6544）；TURN 消息 + 真实 UDP 中继 + 认证/配额/EVEN-PORT + TCP allocation（RFC 6062）；`ch07/22_turn_relay`、`ch07/26_turn_auth`、`ch07/27_turn_tcp` |
-| 7 DTLS | `rtc/dtls.zig`、`rtc/x509.zig` | ✅ 记录层/握手帧/cookie、X25519、PRF、AES-GCM、Finished、分片重组、重传定时器、ECDSA ServerKeyExchange、X.509 证书/keyUsage/pathLen/SAN/CRL、CertificateVerify |
+| 7 DTLS | `rtc/dtls.zig`、`rtc/x509.zig` | ✅ 记录层/握手帧/cookie、X25519、PRF、AES-GCM、Finished、分片重组、重传定时器、ECDSA ServerKeyExchange、X.509 证书/keyUsage/pathLen/IPv4・IPv6 SAN/nameConstraints/CRL/basic OCSP、CertificateVerify |
 | 7 SRTP | `rtc/srtp.zig` | ✅ AES-CM/HMAC-SHA1-80；AES-128-GCM；RFC 5764 导出；RFC 3711 KDF 向量；SRTCP/重放窗口/ROC |
 | 7 RTP/RTCP | `rtc/rtp.zig`、`rtc/rtcp.zig`、`rtc/rtcp_fb.zig` | ✅ RTP 头/扩展；RTCP SR/SDES/BYE；NACK/PLI/FIR/REMB/TWCC |
 | 7 SCTP | `rtc/sctp.zig`、`rtc/sctp_runtime.zig` | ✅ CRC-32c、DATA/SACK/INIT、重传、DCEP、FORWARD-TSN、RE-CONFIG、发送端 cwnd/RTO、AUTH、多路径/PMTU、add-streams/SSN 重置 |

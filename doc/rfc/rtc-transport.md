@@ -32,15 +32,15 @@
 | [RFC 8445](https://www.rfc-editor.org/rfc/rfc8445) | 现行 ICE，替代 RFC 5245 | 候选、foundation、配对/剪枝、状态机、角色冲突、restart；`src/rtc/ice.zig` | TURN 候选自动收集与常驻事件循环未做，课程由脚本驱动 |
 | [RFC 7675](https://www.rfc-editor.org/rfc/rfc7675) | 现行 ICE consent freshness | `src/rtc/ice.zig` 的 `Consent`；`ch07/21_ice_udp` | 未实现完整调度器，由调用方推进时间 |
 | [RFC 6544](https://www.rfc-editor.org/rfc/rfc6544) | 现行 ICE-TCP | active/passive/so 配对、TCP 候选优先级、真实 loopback；`ch07/25_ice_tcp` | 仅验证主动侧检查与被动监听子集 |
-| [RFC 5766](https://www.rfc-editor.org/rfc/rfc5766) | 项目基线；已被 RFC 8656 替代 | UDP 中继、认证/配额、EVEN-PORT、ChannelData；`src/rtc/turn*.zig` | 控制连接 TLS、入站 peer 完整运行时、事务重传缓存未做 |
-| [RFC 8656](https://www.rfc-editor.org/rfc/rfc8656) | 现行 TURNbis | 计划 | 设计重复 Allocate/437、TLS、权限与事务层迁移 |
+| [RFC 5766](https://www.rfc-editor.org/rfc/rfc5766) | 项目基线；已被 RFC 8656 替代 | UDP 中继、认证/配额、EVEN-PORT、ChannelData；成功 Allocate 按事务 ID 重放原响应，新事务返回 437；`src/rtc/turn*.zig` | 控制连接 TLS、入站 peer 完整运行时、非 Allocate 通用事务缓存未做 |
+| [RFC 8656](https://www.rfc-editor.org/rfc/rfc8656) | 现行 TURNbis | 已吸收 RFC 7983/8656 的 channel 范围 `0x4000..0x4FFF` 与重复 Allocate 437/重传语义 | `ADDITIONAL-ADDRESS-FAMILY`、`ADDRESS-ERROR-CODE`、TLS 和完整 TURNbis 迁移仍计划 |
 | [RFC 6062](https://www.rfc-editor.org/rfc/rfc6062) | 现行 TURN TCP allocations | TCP Allocate、Connect、ConnectionBind、双向字节；`ch07/27_turn_tcp` | 事务缓存与完整超时重传未做 |
 
 ## 项目边界
 
-- TURN 为避免跨课程占用 5-tuple，重复 Allocate 当前按刷新处理，这与 RFC 5766
-  §6.2 的 437 语义有偏差；已记录于 `src/rtc/turn_server.zig` 和
-  `doc/status.md`。
+- TURN 成功 Allocate 保存创建事务 ID 与原始响应字节；同 5-tuple 同事务重传精确
+  重放，不同事务返回 437。该行为按 RFC 8656 §7.2 与 RFC 8489 重传要求实现，
+  当前不保存非 Allocate 请求的通用事务缓存。
 - ICE 模块返回动作/状态，不隐藏 socket 或全局事件循环；真实 socket 课程负责
   驱动。
 - TWCC 与 REMB 是部署草案兼容，不应在对外说明中写成 IETF RFC。

@@ -1,8 +1,8 @@
 //! Linear-interpolation resampling for interleaved PCM.
 //!
-//! Reference: the book's chapter 5 resampling section. Linear interpolation is
-//! the simplest useful method: it is cheap, has no precomputed filter, and its
-//! main flaw (high-frequency roll-off) is easy to demonstrate.
+//! Provenance: toc-topic (5.3.2 resampling) + project-original. Linear
+//! interpolation is a project-selected teaching method, not a claim about the
+//! book's chosen algorithm.
 //!
 //! Only the sample rate changes. Sample format and channel count stay the
 //! same, so the output has the same layout and can be written to WAV or fed to

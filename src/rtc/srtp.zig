@@ -88,7 +88,7 @@ pub fn isValidKdr(kdr: u32) bool {
 /// `PRF_n(k_master, x)` with the AES-CM PRF: `IV = x * 2^16`, output truncated
 /// to `out.len` bytes. `r` is `index DIV key_derivation_rate`.
 fn deriveKey(out: []u8, master: MasterKeys, label: u8, r: u48) void {
-    deriveKeyWith(out, master.key, &master.salt, label, r);
+    deriveKeyWith(Aes128, salt_length, out, master.key, &master.salt, label, r);
 }
 
 /// Generic RFC 3711 key derivation for an AES-CM PRF. `key_id = label || r` is
@@ -96,31 +96,45 @@ fn deriveKey(out: []u8, master: MasterKeys, label: u8, r: u48) void {
 /// the 256-bit GCM profile, with the AES-256-CM PRF from RFC 6188.
 fn deriveKeyFor(
     comptime Aes: type,
+    comptime salt_len: usize,
     out: []u8,
     master_key: [Aes.key_bits / 8]u8,
-    master_salt: []const u8,
+    master_salt: *const [salt_len]u8,
     label: u8,
     r: u48,
 ) void {
-    std.debug.assert(master_salt.len >= 7 and master_salt.len <= 14);
+    comptime {
+        if (salt_len < 7 or salt_len > 14) {
+            @compileError("SRTP master salt length must be between 7 and 14 bytes");
+        }
+    }
+    const salt = master_salt[0..];
 
     var x: [14]u8 = @splat(0);
-    @memcpy(x[0..master_salt.len], master_salt);
+    @memcpy(x[0..salt.len], salt);
 
     var key_id: [7]u8 = undefined;
     key_id[0] = label;
     std.mem.writeInt(u48, key_id[1..7], r, .big);
-    const offset = master_salt.len - 7;
+    const offset = salt.len - 7;
     for (key_id, 0..) |byte, i| x[offset + i] ^= byte;
 
     // PRF input is x * 2^16, so the salt occupies the high bytes of the IV.
     var iv: [16]u8 = @splat(0);
-    @memcpy(iv[0..master_salt.len], x[0..master_salt.len]);
+    @memcpy(iv[0..salt.len], x[0..salt.len]);
     aesCmKeystreamFor(Aes, iv, master_key, out);
 }
 
-fn deriveKeyWith(out: []u8, master_key: [cipher_key_length]u8, master_salt: []const u8, label: u8, r: u48) void {
-    deriveKeyFor(Aes128, out, master_key, master_salt, label, r);
+fn deriveKeyWith(
+    comptime Aes: type,
+    comptime salt_len: usize,
+    out: []u8,
+    master_key: [Aes.key_bits / 8]u8,
+    master_salt: *const [salt_len]u8,
+    label: u8,
+    r: u48,
+) void {
+    deriveKeyFor(Aes, salt_len, out, master_key, master_salt, label, r);
 }
 
 /// Derives one label for an explicit rate index. Exposed for tests that check
@@ -253,8 +267,8 @@ pub const GcmSessionKeys = GcmKeys(gcm_key_length);
 /// and 0x02 are derived (RFC 7714 section 11).
 fn deriveGcmSessionKeysAt(master: GcmMasterKeys, r: u48) GcmSessionKeys {
     var keys: GcmSessionKeys = undefined;
-    deriveKeyWith(&keys.key, master.key, &master.salt, 0x00, r);
-    deriveKeyWith(&keys.salt, master.key, &master.salt, 0x02, r);
+    deriveKeyWith(Aes128, gcm_salt_length, &keys.key, master.key, &master.salt, 0x00, r);
+    deriveKeyWith(Aes128, gcm_salt_length, &keys.salt, master.key, &master.salt, 0x02, r);
     return keys;
 }
 
@@ -270,8 +284,8 @@ pub fn deriveGcmSessionKeysForIndex(master: GcmMasterKeys, kdr: u32, index: u48)
 /// never repeat the SRTP ones.
 fn deriveGcmSrtcpSessionKeysAt(master: GcmMasterKeys, r: u48) GcmSessionKeys {
     var keys: GcmSessionKeys = undefined;
-    deriveKeyWith(&keys.key, master.key, &master.salt, 0x03, r);
-    deriveKeyWith(&keys.salt, master.key, &master.salt, 0x05, r);
+    deriveKeyWith(Aes128, gcm_salt_length, &keys.key, master.key, &master.salt, 0x03, r);
+    deriveKeyWith(Aes128, gcm_salt_length, &keys.salt, master.key, &master.salt, 0x05, r);
     return keys;
 }
 
@@ -294,7 +308,7 @@ pub fn deriveGcmKeyForIndex(
     index: u48,
 ) void {
     const Aes = if (key_len == gcm_key_length_256) Aes256 else Aes128;
-    deriveKeyFor(Aes, out, master.key, &master.salt, label, rateIndex(kdr, index));
+    deriveKeyFor(Aes, gcm_salt_length, out, master.key, &master.salt, label, rateIndex(kdr, index));
 }
 
 pub const ExportedGcmKeys = struct {
@@ -340,8 +354,8 @@ pub fn deriveGcm256SessionKeysForIndex(master: GcmMasterKeys256, kdr: u32, index
 
 fn deriveGcm256SessionKeysAt(master: GcmMasterKeys256, r: u48) GcmSessionKeys256 {
     var keys: GcmSessionKeys256 = undefined;
-    deriveKeyFor(Aes256, &keys.key, master.key, &master.salt, 0x00, r);
-    deriveKeyFor(Aes256, &keys.salt, master.key, &master.salt, 0x02, r);
+    deriveKeyFor(Aes256, gcm_salt_length, &keys.key, master.key, &master.salt, 0x00, r);
+    deriveKeyFor(Aes256, gcm_salt_length, &keys.salt, master.key, &master.salt, 0x02, r);
     return keys;
 }
 
@@ -355,8 +369,8 @@ pub fn deriveGcm256SrtcpSessionKeysForIndex(master: GcmMasterKeys256, kdr: u32, 
 
 fn deriveGcm256SrtcpSessionKeysAt(master: GcmMasterKeys256, r: u48) GcmSessionKeys256 {
     var keys: GcmSessionKeys256 = undefined;
-    deriveKeyFor(Aes256, &keys.key, master.key, &master.salt, 0x03, r);
-    deriveKeyFor(Aes256, &keys.salt, master.key, &master.salt, 0x05, r);
+    deriveKeyFor(Aes256, gcm_salt_length, &keys.key, master.key, &master.salt, 0x03, r);
+    deriveKeyFor(Aes256, gcm_salt_length, &keys.salt, master.key, &master.salt, 0x05, r);
     return keys;
 }
 
@@ -1116,9 +1130,11 @@ fn readU32(data: *const [4]u8) u32 {
 // ---------------------------------------------------------------------------
 
 fn hexToArray(comptime length: usize, comptime text: []const u8) [length]u8 {
-    var out: [length]u8 = undefined;
-    _ = std.fmt.hexToBytes(&out, text) catch unreachable;
-    return out;
+    return comptime blk: {
+        var out: [length]u8 = undefined;
+        _ = std.fmt.hexToBytes(&out, text) catch @compileError("invalid hex fixture");
+        break :blk out;
+    };
 }
 
 fn expectHex(expected_hex: []const u8, actual: []const u8) !void {
@@ -1217,8 +1233,14 @@ test "srtp rejects tampering and truncation" {
     wrong_ssrc.ssrc = 0x8765_4321;
     try std.testing.expectError(error.InvalidPacket, unprotect(gpa, wrong_ssrc, protected));
 
-    // Truncated packet.
-    try std.testing.expectError(error.Truncated, unprotect(gpa, context, protected[0..8]));
+    // Every proper prefix must fail without panicking or returning plaintext.
+    var prefix: usize = 0;
+    while (prefix < protected.len) : (prefix += 1) {
+        if (unprotect(gpa, context, protected[0..prefix])) |plain| {
+            gpa.free(plain);
+            return error.TestUnexpectedResult;
+        } else |_| {}
+    }
 }
 
 test "srtp appends an unauthenticated MKI" {

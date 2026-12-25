@@ -1,6 +1,8 @@
 # 第 2-3 章：视频帧、采集与渲染
 
-对应书籍第 2、3 章，以及上游 `ch02/`、`ch03/`、`Common/Video/`、`Common/File/DBmpFile.*`、`Common/COMBridge/`、`Common/OCBridge/`。
+覆盖书籍目录第 2、3 章主题。上游可核对的参考源码包括 `ch02/`、`ch03/`、
+`Common/Video/`、`Common/File/DBmpFile.*`、`Common/COMBridge/` 和
+`Common/OCBridge/`；CLI、Media Foundation 后端和其他原创扩展单独标注。
 
 ## 1. 像素与颜色
 
@@ -423,7 +425,7 @@ payload : 9676800 bytes (345600 = 640*360*3/2 per frame)
 |------|------|
 | `third_party/openh264/win64/openh264-4.dll` | 官方 2.0.0 x64 构建，源与 SHA-256 见同目录 README |
 | `third_party/openh264/include/wels/` | 官方编译头文件，BSD-2-Clause |
-| `src/codec/openh264_shim.c` | 用 `LoadLibraryA` 加载 DLL，导出扁平 C API |
+| `src/codec/openh264_windows.zig` + `openh264_shim.c` | 校验固定 SHA-256，规范化绝对路径后用受限 `LoadLibraryExA` 加载 |
 | `src/codec/h264.zig` | 选择平台后端 |
 | `src/codec/openh264_windows.zig` | Zig 侧 `Decoder`，负责分配 I420 帧 |
 

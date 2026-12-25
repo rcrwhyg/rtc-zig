@@ -1,7 +1,7 @@
 //! Audio-master A/V timing.
 //!
-//! Reference: the book's chapter 5 section on A/V sync. Two pieces are shared
-//! by every lesson that has to line video up with sound:
+//! Provenance: toc-topic (5.1.3 A/V synchronization) + project-original.
+//! Two pieces are shared by lessons that line video up with sound:
 //!
 //!   * `AudioClock` turns the number of frames handed to a render device into
 //!     an estimated playhead. The device's sample clock is the master because

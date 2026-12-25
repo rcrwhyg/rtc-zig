@@ -9,7 +9,9 @@ Use this skill for runnable lessons dispatched by `src/main.zig`.
 
 ## Naming and layout
 
-- Directory: `src/chapters/chNN/`.
+- Directory: `src/chapters/chNN/`, where `chNN` matches the book
+  table-of-contents chapter of the primary topic. Cross-chapter lessons must
+  state both topics in their header and use the primary chapter for placement.
 - File: lowercase `snake_case`, matching the external sample when one exists in
   `https://github.com/davidapp/rtcbook`.
 - Stable registry name: `chNN/file_name_without_zig`.
@@ -20,6 +22,16 @@ Use this skill for runnable lessons dispatched by `src/main.zig`.
 separate sibling checkout at `../rtcbook`; never copy that repository into
 `rtc-zig` or require it at runtime/test time. In lesson comments, write paths as
 `davidapp/rtcbook/<path-under-repository-root>`.
+
+Book statements follow `doc/rtcbook/evidence-policy.md`:
+
+- TOC titles can justify a topic label only; they do not prove a book algorithm,
+  formula, parameter, or implementation choice.
+- Do not write “book uses / book implements / original book algorithm” without
+  a registered `book-text` record.
+- Lessons without upstream runnable code must be labelled `toc-topic` plus
+  `project-original`; lessons based on external code must cite the exact
+  `davidapp/rtcbook/...` path.
 
 Keep `run` small. Put reusable logic in the appropriate library module and test
 it there.
@@ -78,7 +90,8 @@ change to confirm it exits cleanly.
 
 Update:
 
-- `doc/rtcbook/chapter-map.md` when the lesson maps to the book or reference repository;
+- `doc/rtcbook/chapter-map.md` and `doc/rtcbook/evidence-policy.md` when a
+  lesson maps to an external reference, a TOC topic, or changes provenance;
 - `doc/status.md` when course count, platform behavior or stage completion
   changes;
 - `doc/setup.md` when adding a course or changing the expected lesson list;

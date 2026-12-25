@@ -1,7 +1,8 @@
 //! PCM sample formats and audio frame geometry.
 //!
-//! Reference: the book's chapter 4 introduces PCM layouts and WAV; upstream
-//! has no shared audio module to port, so this is a small, explicit model.
+//! Provenance: toc-topic (4.1 digitized audio) + project-original. The
+//! reference repository has no shared audio module, so this is a small,
+//! explicit project model.
 //!
 //! Everything here is **interleaved** (`L0 R0 L1 R1 ...`), which is what WAV
 //! and device callbacks use. Planar layouts belong to codec-specific paths and

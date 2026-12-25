@@ -1,7 +1,7 @@
 //! Video capture interface.
 //!
-//! Reference: `davidapp/rtcbook/Common/COMBridge/WinDSVideoCapture.*` (DirectShow) and
-//! the chapter 2 examples that receive frames through a callback.
+//! Reference: `davidapp/rtcbook/Common/COMBridge/WinDSVideoCapture.*` (DirectShow)
+//! and the upstream `ch02` examples that receive frames through a callback.
 //!
 //! The interface hides the platform:
 //!

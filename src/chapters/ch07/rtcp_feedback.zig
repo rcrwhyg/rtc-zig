@@ -1,4 +1,4 @@
-//! RTCP feedback messages (book ch07 / 7.4).
+//! RTCP feedback messages (TOC ch07 / 7.4.2 + project WebRTC extensions).
 //!
 //! Simulates one receiver feedback cycle: pack a loss window into a generic
 //! NACK, request a key frame with PLI and FIR, report a bandwidth estimate

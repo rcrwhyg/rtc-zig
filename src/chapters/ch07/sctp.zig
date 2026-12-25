@@ -1,4 +1,4 @@
-//! SCTP association and DataChannel setup (book ch07 / 7.4).
+//! SCTP association and DataChannel setup (TOC ch07 / 7.4).
 //!
 //! Runs a local association: INIT/INIT-ACK, cookie exchange, DCEP open/ack,
 //! ordered messages, a simulated loss with a gap SACK and retransmission, then

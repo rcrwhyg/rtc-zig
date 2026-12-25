@@ -1,4 +1,4 @@
-//! Capture pipeline: producer -> bounded queue -> consumer (book ch02 / 2.4
+//! Capture pipeline: producer -> bounded queue -> consumer (TOC ch02 / 2.4
 //! and the bridge to ch03's render queue).
 //!
 //! Upstream's `04_*Capture` samples pull frames with a timer and paint them

@@ -15,7 +15,7 @@
 //!
 //! Timestamps are `std.Io.Timestamp` (nanoseconds), matching `common/time.zig`.
 //! Upstream keeps `cts`, `dts` and `pts` separately; only the presentation
-//! timestamp matters before chapter 6, so that is what this struct stores.
+//! timestamp matters before the codec lessons, so that is what this struct stores.
 
 const std = @import("std");
 const format = @import("format.zig");

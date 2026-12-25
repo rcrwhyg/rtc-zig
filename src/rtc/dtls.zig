@@ -10,10 +10,11 @@
 //!   - Finished verify_data over the DTLS transcript
 //!   - handshake fragmentation, reassembly and a retransmission timer
 //!
-//! Not implemented: certificate parsing or verification, ServerKeyExchange
-//! signatures and SRTP key export. A handshake built with this module is a
-//! protocol skeleton, not a secure channel: without certificate verification it
-//! authenticates nothing.
+//! Implemented later in this module: X.509 certificate messages, ECDSA
+//! ServerKeyExchange, CertificateVerify, chain/CRL validation, and SRTP key
+//! export. This remains a lesson-focused DTLS 1.2 subset, not a production TLS
+//! stack; callers must use the validated certificate-chain path before treating
+//! a peer as authenticated.
 
 const std = @import("std");
 const Sha256 = std.crypto.hash.sha2.Sha256;
@@ -534,7 +535,7 @@ pub fn buildClientHello(gpa: std.mem.Allocator, input: ClientHelloInput) Error![
         offset += input.extensions.len;
     }
 
-    std.debug.assert(offset == body.len);
+    if (offset != body.len) return error.InvalidLength;
     return body;
 }
 
@@ -617,7 +618,7 @@ pub fn parseClientHello(gpa: std.mem.Allocator, body: []const u8) Error!ClientHe
         extensions = replacement;
         offset += extension_length;
     }
-    std.debug.assert(offset == body.len);
+    if (offset != body.len) return error.InvalidLength;
 
     return .{
         .version = version_value,
@@ -672,7 +673,7 @@ pub fn buildServerHello(gpa: std.mem.Allocator, input: ServerHelloInput) Error![
         offset += input.extensions.len;
     }
 
-    std.debug.assert(offset == body.len);
+    if (offset != body.len) return error.InvalidLength;
     return body;
 }
 
@@ -726,7 +727,7 @@ pub fn parseServerHello(gpa: std.mem.Allocator, body: []const u8) Error!ServerHe
         extensions = replacement;
         offset += extension_length;
     }
-    std.debug.assert(offset == body.len);
+    if (offset != body.len) return error.InvalidLength;
 
     return .{
         .version = version_value,
@@ -1146,15 +1147,24 @@ pub fn useSrtpData(gpa: std.mem.Allocator, profiles: []const u16, mki: []const u
 
 /// P_SHA256: the TLS 1.2 pseudo-random function over a given seed. The caller
 /// passes `label || seed` (see `prf`).
-pub fn pHashSha256(out: []u8, secret: []const u8, seed: []const u8) void {
+fn pHashSha256Parts(
+    out: []u8,
+    secret: []const u8,
+    first: []const u8,
+    second: []const u8,
+) void {
     var a: [32]u8 = undefined;
-    HmacSha256.create(&a, seed, secret);
+    var seed_ctx = HmacSha256.init(secret);
+    seed_ctx.update(first);
+    seed_ctx.update(second);
+    seed_ctx.final(&a);
 
     var offset: usize = 0;
     while (offset < out.len) {
         var block_ctx = HmacSha256.init(secret);
         block_ctx.update(&a);
-        block_ctx.update(seed);
+        block_ctx.update(first);
+        block_ctx.update(second);
         var block: [32]u8 = undefined;
         block_ctx.final(&block);
 
@@ -1168,12 +1178,12 @@ pub fn pHashSha256(out: []u8, secret: []const u8, seed: []const u8) void {
     }
 }
 
+pub fn pHashSha256(out: []u8, secret: []const u8, seed: []const u8) void {
+    pHashSha256Parts(out, secret, &.{}, seed);
+}
+
 pub fn prf(out: []u8, secret: []const u8, label: []const u8, seed: []const u8) void {
-    var buffer: [128]u8 = undefined;
-    std.debug.assert(label.len + seed.len <= buffer.len);
-    @memcpy(buffer[0..label.len], label);
-    @memcpy(buffer[label.len..][0..seed.len], seed);
-    pHashSha256(out, secret, buffer[0 .. label.len + seed.len]);
+    pHashSha256Parts(out, secret, label, seed);
 }
 
 /// DTLS 1.2 master secret: PRF(pre_master_secret, "master secret",
@@ -1891,9 +1901,69 @@ test "transcript hashes whole handshake messages" {
 }
 
 fn hexToArray(comptime length: usize, comptime text: []const u8) [length]u8 {
-    var out: [length]u8 = undefined;
-    _ = std.fmt.hexToBytes(&out, text) catch unreachable;
-    return out;
+    return comptime blk: {
+        var out: [length]u8 = undefined;
+        _ = std.fmt.hexToBytes(&out, text) catch @compileError("invalid hex fixture");
+        break :blk out;
+    };
+}
+
+test "PRF accepts labels longer than the old fixed buffer" {
+    var label: [100]u8 = @splat('L');
+    var seed: [64]u8 = @splat(0x5a);
+    var combined: [label.len + seed.len]u8 = undefined;
+    @memcpy(combined[0..label.len], &label);
+    @memcpy(combined[label.len..], &seed);
+
+    var actual: [48]u8 = undefined;
+    var expected: [48]u8 = undefined;
+    prf(&actual, "secret", &label, &seed);
+    pHashSha256(&expected, "secret", &combined);
+    try std.testing.expectEqualSlices(u8, &expected, &actual);
+}
+
+test "ClientHello and ServerHello reject trailing bytes" {
+    const gpa = std.testing.allocator;
+
+    const client = try buildClientHello(gpa, .{
+        .random = @splat(0x11),
+        .cipher_suites = &.{cipher_suite.ecdhe_ecdsa_aes_128_gcm_sha256},
+    });
+    defer gpa.free(client);
+    var client_with_trailing = try gpa.alloc(u8, client.len + 3);
+    defer gpa.free(client_with_trailing);
+    @memcpy(client_with_trailing[0..client.len], client);
+    @memset(client_with_trailing[client.len..], 0);
+    try std.testing.expectError(error.InvalidLength, parseClientHello(gpa, client_with_trailing));
+
+    const server = try buildServerHello(gpa, .{
+        .random = @splat(0x22),
+        .cipher_suite = cipher_suite.ecdhe_ecdsa_aes_128_gcm_sha256,
+    });
+    defer gpa.free(server);
+    var server_with_trailing = try gpa.alloc(u8, server.len + 3);
+    defer gpa.free(server_with_trailing);
+    @memcpy(server_with_trailing[0..server.len], server);
+    @memset(server_with_trailing[server.len..], 0);
+    try std.testing.expectError(error.InvalidLength, parseServerHello(gpa, server_with_trailing));
+}
+
+test "ClientHello parser handles every truncated prefix without panicking" {
+    const gpa = std.testing.allocator;
+    const valid = try buildClientHello(gpa, .{
+        .random = @splat(0x33),
+        .cipher_suites = &.{ cipher_suite.ecdhe_ecdsa_aes_128_gcm_sha256, cipher_suite.ecdhe_rsa_aes_128_gcm_sha256 },
+        .extensions = &.{ 0, 10, 0, 2, 0, 29 },
+    });
+    defer gpa.free(valid);
+
+    var prefix: usize = 0;
+    while (prefix < valid.len) : (prefix += 1) {
+        if (parseClientHello(gpa, valid[0..prefix])) |parsed_value| {
+            var parsed = parsed_value;
+            parsed.deinit(gpa);
+        } else |_| {}
+    }
 }
 
 test "server key exchange signature round trips" {

@@ -2,14 +2,29 @@
 
 [![CI](https://github.com/rcrwhyg/rtc-zig/actions/workflows/ci.yml/badge.svg)](https://github.com/rcrwhyg/rtc-zig/actions/workflows/ci.yml)
 
-A Zig 0.17 implementation of the lessons from **《RTC程序设计：实时音视频权威指南》** (戴维, 电子工业出版社, 2024, ISBN 9787121472220), based on the companion repository [davidapp/rtcbook](https://github.com/davidapp/rtcbook) (MIT).
+A Zig 0.17 RTC study project organized around the table of contents of
+**《RTC程序设计：实时音视频权威指南》** (戴维, 电子工业出版社, 2024,
+ISBN 9787121472220) and the runnable reference modules in
+[davidapp/rtcbook](https://github.com/davidapp/rtcbook) (MIT).
 
-The goal is not a line-by-line translation. Each chapter is re-implemented with
-Zig's standard library where it already covers the concept, and with focused
-modules where it does not. The companion C++ repository is the external
-behavioral reference and is intentionally not vendored here.
+The goal is not a line-by-line translation. Where the companion repository has
+a runnable reference project, the Zig version uses the standard library when it
+already covers the concept and focused modules otherwise. Chapters without an
+upstream runnable project are original Zig teaching implementations based on
+the verified table-of-contents topics and public specifications, not claims
+about the book's detailed text. The C++ repository is the external behavioral
+reference and is intentionally not vendored here. This is a teaching and
+verification project, not a complete production WebRTC stack.
 
 ## Status
+
+`ready` below means that the named lesson or module compiles and has test,
+vector, or runnable evidence on a supported host. It does not mean complete RFC
+coverage or native runtime support on every platform. The canonical completion
+taxonomy and support matrix are in [`doc/roadmap.md`](doc/roadmap.md).
+“TOC chN” identifies the book table-of-contents topic used for project
+navigation; unless explicitly marked as a reference port, the lesson is a
+project-original implementation rather than a claim about the book's text.
 
 | Area | State |
 |------|-------|
@@ -20,65 +35,69 @@ behavioral reference and is intentionally not vendored here.
 | HelloRTC protocol, server and client | ready (bounded 500-frame send queue; full queue drops the newest frame) |
 | Protocol byte-compatibility with the C++ original | verified by generated vectors |
 | Live TCP interop with the C++ original | verified during development; harness sources retained, no source vendored |
-| Chapter 1 lessons | HelloWorld, BufferViewer, TextViewer and HelloRTC ready |
-| Chapter 2 BMP lesson | ready |
-| Chapter 2 capture (enumerate + I420 frames) | ready on Windows (Media Foundation) |
-| Chapter 2 capture pipeline (bounded queue, drop, latency) | ready (synthetic mode needs no camera) |
-| Chapter 3 render queue lesson | ready |
-| Chapter 3 AVI container lesson | ready (parser and frame index) |
-| Chapter 3 AVI decode lesson | ready (OpenH264 loaded at run time) |
-| Chapter 3 AVI playback lesson | ready (decode -> bounded queue -> paced consumer) |
-| Chapter 4 WAV lesson | ready (PCM formats, WAV read/write, generated tone) |
-| Chapter 4 mix/resample lesson | ready (two tones, clipping stats, WAV output) |
-| Chapter 4 WASAPI lessons | ready (devices, capture to WAV, render a tone) |
-| Chapter 4 AGC/VAD lesson | ready (synthetic quiet/loud/silence, gain and activity stats) |
-| Chapter 5 A/V sync lesson | ready (audio master clock, wait/drop scheduler, drift stats) |
-| Chapter 5 AEC/ANS lesson | ready (NLMS echo canceller, spectral-subtraction ANS) |
-| Chapter 6 JPEG viewer | ready (baseline 4:4:4/4:2:2/4:2:0, RGB24/PPM) |
-| Chapter 6 Deflate lesson | ready (raw/zlib/gzip, Python cross-check) |
-| Chapter 6 MP4 info | ready (box tree, sample table, keyframes) |
-| Chapter 7 SDP lesson | ready (parse, answer, codec intersection) |
-| Chapter 7 STUN lesson | ready (binding, XOR-MAPPED-ADDRESS) |
-| Chapter 7 RTP/RTCP lesson | ready (RTP header/extension, SR + SDES + BYE) |
-| Chapter 7 RTCP feedback lesson | ready (NACK/PLI/FIR/REMB/TWCC) |
-| Chapter 7 DTLS lesson | ready (cookie exchange, X25519, PRF, AES-GCM Finished) |
-| Chapter 7 ICE lesson | ready (candidates, checklist, nomination, STUN checks) |
-| Chapter 7 TURN lesson | ready (allocate, permissions, ChannelData) |
-| Chapter 7 SCTP lesson | ready (association, gap SACK, retransmission, DCEP) |
-| Chapter 7 real UDP link | ready (STUN binding, RTP loss/reorder, RTCP receiver report over loopback sockets) |
-| Chapter 7 DTLS over UDP | ready (fragmented ClientHello, retransmission timer, cookie exchange) |
-| Chapter 7 SRTP over UDP | ready (RFC 5764 export, AES-CM/HMAC-SHA1-80, tamper rejection) |
-| Chapter 7 SRTCP lesson | ready (E flag, 31-bit index, replay window, ROC estimator) |
-| Chapter 7 AES-GCM lesson | ready (RFC 7714 AES-128/256-GCM for SRTP/SRTCP, E=0 tagging) |
-| Chapter 7 DTLS auth lesson | ready (ECDSA P-256 ServerKeyExchange signature) |
-| Chapter 7 X.509 certificate lesson | ready (self-signed P-256 DER, Certificate message, chain to SKE) |
-| Chapter 7 CertificateVerify lesson | ready (transcript hash signature, negative cases) |
-| Chapter 7 SRTP MKI lesson | ready (key rotation, AES-CM and AEAD layouts, unauthenticated MKI) |
-| Chapter 7 X.509 chain lesson | ready (validity, keyUsage, pathLen, SAN, CRL; OpenSSL cross-check) |
-| Chapter 7 SRTP key-rate lesson | ready (non-zero KDR, two-interval cache, Node vectors) |
-| Chapter 7 ICE over UDP | ready (role conflict/487, nomination, consent expiry) |
-| Chapter 7 TURN relay server | ready (allocation, permissions, channels, bidir media, expiry) |
-| Chapter 7 SCTP runtime | ready (cwnd, RTO, retransmission, RE-CONFIG, FORWARD-TSN) |
-| Chapter 7 ICE restart | ready (ufrag/password rotation, checklist and consent reset, role kept) |
-| Chapter 7 ICE-TCP | ready (RFC 6544 pairing, passive listener, RFC 4571 framing) |
-| Chapter 7 TURN auth | ready (401/438/441/486/442, quotas, EVEN-PORT, reservation token) |
-| Chapter 7 TURN over TCP | ready (RFC 6062 Connect, ConnectionBind, raw relay) |
-| Chapter 7 SCTP AUTH | ready (RFC 4895 SHA-1/SHA-256, keyring, tamper detection) |
-| Chapter 7 SCTP paths | ready (heartbeats, RTT election, failover, PMTU probes) |
-| Chapter 7 SCTP re-config | ready (add streams, SSN reset, Last TSN) |
-| Chapter 8 congestion lesson | ready (delay + loss AIMD on a simulated link) |
-| Chapter 8 jitter buffer lesson | ready (fixed vs adaptive playout) |
-| Chapter 8 recovery lesson | ready (NACK vs XOR FEC) |
-| Chapter 9 pipeline lesson | ready (backpressure vs drop policies) |
-| Chapter 9 topology lesson | ready (mesh, SFU, MCU cost) |
-| Chapter 10 metrics lesson | ready (success, stalls, bitrate) |
-| Chapter 10 quality lesson | ready (PSNR, SSIM) |
-| Chapter 10 external quality tools | ready (Y4M/WAV assets for libvmaf and PESQ; no reimplementation) |
-| Chapter 9 multi-node loopback | ready (three real UDP clients through a relay, loss and delay) |
+| TOC ch1 lessons | HelloWorld, BufferViewer, TextViewer and HelloRTC ready |
+| TOC ch2 BMP lesson | ready |
+| TOC ch2 capture (enumerate + I420 frames) | ready on Windows (Media Foundation) |
+| TOC ch2 capture pipeline (bounded queue, drop, latency) | ready (synthetic mode needs no camera) |
+| TOC ch3 render queue lesson | ready |
+| TOC ch3 AVI container lesson | ready (parser and frame index) |
+| TOC ch3 AVI decode lesson | ready (OpenH264 loaded at run time) |
+| TOC ch3 AVI playback lesson | ready (decode -> bounded queue -> paced consumer) |
+| TOC ch4 WAV lesson | ready (PCM formats, WAV read/write, generated tone) |
+| TOC ch4 devices/capture lessons | ready (Windows WASAPI enumeration and capture) |
+| TOC ch4 AGC/VAD lesson | ready (synthetic quiet/loud/silence, gain and activity stats) |
+| TOC ch4 AEC/ANS lesson | ready (project-original NLMS and spectral-subtraction teaching models) |
+| TOC ch5 A/V sync lesson | ready (audio master clock, wait/drop scheduler, drift stats) |
+| TOC ch5 audio render lesson | ready (Windows WASAPI sine playback) |
+| TOC ch5 mix/resample lesson | ready (two tones, clipping stats, WAV output) |
+| TOC ch6 JPEG viewer | ready (baseline 4:4:4/4:2:2/4:2:0, RGB24/PPM) |
+| TOC ch6 Deflate lesson | ready (raw/zlib/gzip, Python cross-check) |
+| TOC ch6 MP4 info | ready (box tree, sample table, keyframes) |
+| TOC ch7 SDP lesson | ready (parse, answer, codec intersection) |
+| TOC ch7 STUN lesson | ready (binding, XOR-MAPPED-ADDRESS) |
+| TOC ch7 RTP/RTCP lesson | ready (RTP header/extension, SR + SDES + BYE) |
+| TOC ch7 RTCP feedback lesson | ready (NACK/PLI/FIR/REMB/TWCC) |
+| TOC ch7 DTLS lesson | ready (cookie exchange, X25519, PRF, AES-GCM Finished) |
+| TOC ch7 ICE lesson | ready (candidates, checklist, nomination, STUN checks) |
+| TOC ch7 TURN lesson | ready (allocate, permissions, ChannelData) |
+| TOC ch7 SCTP lesson | ready (association, gap SACK, retransmission, DCEP) |
+| TOC ch7 real UDP link | ready (STUN binding, RTP loss/reorder, RTCP receiver report over loopback sockets) |
+| TOC ch7 DTLS over UDP | ready (fragmented ClientHello, retransmission timer, cookie exchange) |
+| TOC ch7 SRTP over UDP | ready (RFC 5764 export, AES-CM/HMAC-SHA1-80, tamper rejection) |
+| TOC ch7 SRTCP lesson | ready (E flag, 31-bit index, replay window, ROC estimator) |
+| TOC ch7 AES-GCM lesson | ready (RFC 7714 AES-128/256-GCM for SRTP/SRTCP, E=0 tagging) |
+| TOC ch7 DTLS auth lesson | ready (ECDSA P-256 ServerKeyExchange signature) |
+| TOC ch7 X.509 certificate lesson | ready (self-signed P-256 DER, Certificate message, chain to SKE) |
+| TOC ch7 CertificateVerify lesson | ready (transcript hash signature, negative cases) |
+| TOC ch7 SRTP MKI lesson | ready (key rotation, AES-CM and AEAD layouts, unauthenticated MKI) |
+| TOC ch7 X.509 chain lesson | ready (validity, keyUsage, pathLen, IPv4/IPv6 SAN, DNS/URI/IP nameConstraints, CRL, basic OCSP; OpenSSL cross-check) |
+| TOC ch7 SRTP key-rate lesson | ready (non-zero KDR, two-interval cache, Node vectors) |
+| TOC ch7 ICE over UDP | ready (role conflict/487, nomination, consent expiry) |
+| TOC ch7 TURN relay server | ready (allocation, permissions, channels, bidir media, expiry) |
+| TOC ch7 SCTP runtime | ready (cwnd, RTO, retransmission, RE-CONFIG, FORWARD-TSN) |
+| TOC ch7 ICE restart | ready (ufrag/password rotation, checklist and consent reset, role kept) |
+| TOC ch7 ICE-TCP | ready (RFC 6544 pairing, passive listener, RFC 4571 framing) |
+| TOC ch7 TURN auth | ready (401/438/441/486/442, quotas, EVEN-PORT, reservation token) |
+| TOC ch7 TURN over TCP | ready (RFC 6062 Connect, ConnectionBind, raw relay) |
+| TOC ch7 SCTP AUTH | ready (RFC 4895 SHA-1/SHA-256, keyring, tamper detection) |
+| TOC ch7 SCTP paths | ready (heartbeats, RTT election, failover, PMTU probes) |
+| TOC ch7 SCTP re-config | ready (add streams, SSN reset, Last TSN) |
+| TOC ch8 congestion lesson | ready (delay + loss AIMD on a simulated link) |
+| TOC ch8 jitter buffer lesson | ready (fixed vs adaptive playout) |
+| TOC ch8 recovery lesson | ready (NACK vs XOR FEC) |
+| TOC ch9 pipeline lesson | ready (backpressure vs drop policies) |
+| TOC ch9 topology lesson | ready (mesh, SFU, MCU cost) |
+| TOC ch10 metrics lesson | ready (success, stalls, bitrate) |
+| TOC ch10 quality lesson | ready (PSNR, SSIM) |
+| TOC ch10 external quality tools | ready (Y4M/WAV assets for libvmaf and PESQ; no reimplementation) |
+| TOC ch9 multi-node loopback | ready (three real UDP clients through a relay, loss and delay) |
 | Video pixel formats and frame container | ready |
 | Colour matrices and I420 geometry | ready (BT.601/709 limited+full, plus exact 20-bit paths; BT.709 full is an extension) |
 | Format conversion (BGR24, YUY2, I420) | ready |
-| All chapters 1-10 ported | ready (392 tests, 62 lessons; macOS 0.17.1 verified) |
+| Reference coverage | the upstream repository contains `Common/` and `ch01`-`ch04`; `ch04` only enumerates audio devices. All Zig lesson IDs are project-defined, with source-port, replacement, and original work explicitly distinguished in the chapter map |
+| Implemented lessons | 62 lessons and 400 test declarations; macOS Zig 0.17.1 `zig build verify` verified |
+| Platform runtime | Windows has Media Foundation, WASAPI, and hash-pinned OpenH264; macOS/Linux run pure-Zig modules; Android/iOS are compile-check only |
+| Protocol completeness | teaching subsets with explicit gaps tracked in [`doc/rfc/README.md`](doc/rfc/README.md) and the roadmap |
 | AI collaboration and RFC map | ready (`AGENTS.md`, project skills, learning path, `doc/rfc/`) |
 
 See [`doc/roadmap.md`](doc/roadmap.md) for the full plan.
@@ -89,7 +108,7 @@ See [`doc/roadmap.md`](doc/roadmap.md) for the full plan.
   official stable release confirmed on 2026-12-25.
 - No third-party Zig dependencies at this time.
 - Windows has Media Foundation, WASAPI and OpenH264 backends. macOS 0.17.1 is
-  verified for 392 tests, `zig build verify`, representative lessons and
+  verified for 400 tests, `zig build verify`, representative lessons and
   `zig build -Dtarget=x86_64-windows`; platform-only lessons report
   `UnsupportedPlatform` and exit cleanly. GitHub Actions adds native
   Linux/macOS/Windows verification plus Android and iOS compile checks. See
@@ -105,6 +124,7 @@ zig build run -- run ch01/00_hello_world
 zig build test            # unit tests
 zig build fmt             # format sources
 zig build fmt-check       # verify formatting (CI-friendly)
+python3 tools/check_rfc_status.py --offline  # RFC manifest and document coverage
 ```
 
 ## Layout
@@ -123,7 +143,7 @@ src/
   rtc/                  SDP, STUN, ICE, TURN (messages + relay), DTLS, X.509, RTP,
                         RTCP, feedback, SCTP (codec + send runtime), SRTP, congestion,
                         pacer, jitter buffer, FEC, pipeline, metrics
-  chapters/             runnable lessons, grouped by book chapter
+  chapters/             runnable lessons, grouped by TOC topic with project-defined IDs
 doc/
   ai/                   AI context routing, task workflow and handoff rules
   learning/             staged RTC learning path

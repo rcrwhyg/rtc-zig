@@ -1,4 +1,4 @@
-//! SDP parse, answer and negotiation (book ch07 / 7.2).
+//! SDP parse, answer and negotiation (TOC ch07 / 7.2.1-7.2.3, project module).
 //!
 //! The lesson parses an offer, builds an answer from a small capability list,
 //! then intersects the two and prints the selected codecs. Use `--file` to

@@ -1,5 +1,7 @@
-//! A/V sync: the audio device clock drives a decoded video queue
-//! (book ch05).
+//! A/V sync: the audio device clock drives a decoded video queue.
+//!
+//! Provenance: toc-topic (5.1.3 audio/video synchronization) +
+//! project-original scheduler and Windows render backend.
 //!
 //! The lesson plays a generated tone on the render device and the H.264 video
 //! from the AVI sample at the same time. The tone is the master clock: each
@@ -90,7 +92,7 @@ const Producer = struct {
                 // loop boundary.
                 self.decoder_live = false;
                 self.decoder.deinit();
-                self.decoder = h264.Decoder.init(self.gpa, self.dll_path) catch {
+                self.decoder = h264.Decoder.init(self.gpa, self.io, self.dll_path) catch {
                     self.errors += 1;
                     self.running.store(false, .release);
                     break;
@@ -273,8 +275,9 @@ pub fn run(ctx: Context) !void {
 
     var opened = openDecoder(ctx, args.value(argv, "--dll")) catch |err| {
         try ctx.stdout.print("cannot start the H.264 decoder: {s}\n", .{@errorName(err)});
-        if (err == error.OpenH264Unavailable) {
+        if (err == error.OpenH264Unavailable or err == error.OpenH264HashMismatch) {
             try ctx.stdout.print("try --dll {s}\n", .{h264.vendored_dll});
+            try ctx.stdout.print("trusted SHA-256: {s}\n", .{h264.trusted_sha256});
             try ctx.stdout.print("loader: {s}\n", .{h264.Decoder.lastError()});
         }
         return;
@@ -682,18 +685,10 @@ fn reportProgress(
 
 fn openDecoder(ctx: Context, explicit_path: ?[]const u8) !OpenedDecoder {
     if (explicit_path) |path| {
-        return .{ .decoder = try h264.Decoder.init(ctx.gpa, path), .path = path };
+        return .{ .decoder = try h264.Decoder.init(ctx.gpa, ctx.io, path), .path = path };
     }
-
-    const candidates = [_][]const u8{ h264.bare_dll, h264.vendored_dll };
-    for (candidates) |candidate| {
-        const decoder = h264.Decoder.init(ctx.gpa, candidate) catch |err| {
-            if (err == error.OpenH264Unavailable) continue;
-            return err;
-        };
-        return .{ .decoder = decoder, .path = candidate };
-    }
-    return error.OpenH264Unavailable;
+    const decoder = try h264.Decoder.init(ctx.gpa, ctx.io, h264.vendored_dll);
+    return .{ .decoder = decoder, .path = h264.vendored_dll };
 }
 
 fn writeUsage(writer: *std.Io.Writer) !void {
@@ -720,7 +715,7 @@ fn writeUsage(writer: *std.Io.Writer) !void {
         \\  --amplitude <0..1>   Tone amplitude (default 0.15)
         \\  --out <path>         Save one presented frame as PPM
         \\  --save-at <n>        Which presented frame to save (default 1)
-        \\  --dll <path>         OpenH264 DLL
+        \\  --dll <path>         Verified OpenH264 2.0.0 x64 DLL
         \\
     );
 }

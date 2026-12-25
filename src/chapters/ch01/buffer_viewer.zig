@@ -1,4 +1,4 @@
-//! Buffer viewer lesson (book ch01 / 1.2.3; upstream `ch01/01_BufferViewer`).
+//! Buffer viewer lesson (TOC ch01 / 1.2.3; upstream `ch01/01_BufferViewer`).
 //!
 //! The C++ sample is a Win32 dialog that converts between hex text, Base64 and
 //! raw bytes, and can dump the first 100 KiB of a file. This port keeps the

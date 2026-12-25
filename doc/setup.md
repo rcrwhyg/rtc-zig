@@ -26,7 +26,7 @@ zig version            # 必须是 0.17.1
 zig build verify       # 测试、格式、课程清单和两个 CLI 冒烟课程
 ```
 
-`zig build verify` 当前会运行 392 个单元测试、`fmt-check`、`list`、
+`zig build verify` 当前会运行 400 个单元测试、`fmt-check`、`list`、
 `ch01/00_hello_world`、`ch07/30_sctp_reconfig`、`ch02/01_bitmap_viewer` 和
 `ch03/04_avi_player`。在 Windows 目标上还会运行一帧 OpenH264 解码冒烟。
 
@@ -51,13 +51,13 @@ ch03/04_avi_player
 ch03/05_avi_decode
 ch03/06_avi_playback
 ch04/01_wav_info
-ch04/02_mix_resample
-ch04/03_audio_devices
-ch04/04_audio_capture
-ch04/05_audio_render
-ch04/06_agc_vad
+ch04/02_audio_devices
+ch04/03_audio_capture
+ch04/04_agc_vad
+ch04/05_aec_ans
 ch05/01_av_sync
-ch05/02_aec_ans
+ch05/02_audio_render
+ch05/03_mix_resample
 ch06/01_deflate
 ch06/02_jpeg_viewer
 ch06/03_mp4_info
@@ -169,11 +169,11 @@ macOS 只需要 Git 与 **Zig 0.17.1**；全部课程、文档、向量和脚本
 git clone https://github.com/rcrwhyg/rtc-zig.git
 cd rtc-zig
 zig version                    # 0.17.1；brew 若不是这个版本，用 ziglang.org tarball 或 zigup 0.17.1
-zig build verify               # 392/392 + fmt-check + CLI 冒烟
+zig build verify               # 400/400 + fmt-check + CLI 冒烟
 zig build run -- list | grep -c '^  ch'   # 62
 ```
 
-2026-12-25 已在 macOS 实测：392/392 测试通过，`zig build verify` 通过，
+2026-12-25 已在 macOS 实测：400/400 测试通过，`zig build verify` 通过，
 `zig build -Dtarget=x86_64-windows` 通过；下列平台降级课程均以退出码 0 结束：
 
 - 采集与音频设备后端只有 Windows（Media Foundation / WASAPI）：`ch02/02`、`ch02/03`、`ch04/03`、`ch04/04`、`ch04/05` 打印 `UnsupportedPlatform`；`ch02/04 --synthetic` 完整运行并输出队列统计。
@@ -190,7 +190,7 @@ zig build run -- list | grep -c '^  ch'   # 62
 ## 8. 从哪个任务继续
 
 1. 先看 **`doc/status.md`**：它记录了最后一次停在哪、下一步做什么。
-2. 再看 `doc/roadmap.md` 的“当前状态”和“近期下一步”了解全貌。
+2. 再看 `doc/roadmap.md` 的“当前状态”“平台与验证矩阵”和“后续工作目标与里程碑”了解全貌。
 3. 看 `doc/rtcbook/chapter-map.md` 的状态列，找 ⬜ 项。
 4. 上游缺陷、近似与有意偏差见 `doc/rtcbook/reference-defects.md`；移植阶段不要静默修复。
 5. 新增课程先读 `.agents/skills/rtc-chapter/SKILL.md`；Zig、移植和协议通用工作流可由全局
@@ -207,7 +207,7 @@ zig build verify
 | 内容 | 原因 | 获取方式 |
 |------|------|----------|
 | 书籍正文、图表 | 版权 | 购买正版书籍 |
-| macOS/Linux 真实摄像头/麦克风采集后端 | 当前只有 Windows 后端，其余平台返回 `UnsupportedPlatform` | 后续按 `doc/roadmap.md` 阶段 D 开发 |
+| macOS/Linux 真实摄像头/麦克风采集后端 | 当前只有 Windows 后端，其余平台返回 `UnsupportedPlatform` | 按 `doc/roadmap.md` 的 `M2`、`P1-MAC`、`P2-LINUX` 开发 |
 | FFmpeg 源码 | 体积、许可证 | 另行获取 |
 | 随书 C++ 源码与样本 | 保持外部链接，不随本项目再分发 | <https://github.com/davidapp/rtcbook> |
 

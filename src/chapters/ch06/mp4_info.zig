@@ -1,4 +1,4 @@
-//! MP4 box and sample-table walk (book ch06 / 6.3.2).
+//! MP4 box and sample-table walk (TOC ch06 / 6.3.2).
 //!
 //! The lesson parses a non-fragmented MP4, expands `stts`/`stsc`/`stsz`/`stco`
 //! into a flat sample list and prints the timing and payload layout. It does

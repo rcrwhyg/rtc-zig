@@ -1,4 +1,4 @@
-//! RTP and RTCP round trip (book ch07 / 7.4).
+//! RTP and RTCP round trip (TOC ch07 / 7.4).
 //!
 //! Builds one RTP packet with CSRCs and a header extension, then a compound
 //! RTCP packet containing a sender report and an SDES CNAME. Both are parsed

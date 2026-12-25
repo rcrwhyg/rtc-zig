@@ -405,4 +405,5 @@ test "lesson relayed allocation reports the relay port" {
     const auth = turn.authForKey(username, realm, "nonce-1", password);
     try std.testing.expectEqual(@as(usize, 16), auth.key.len);
     try std.testing.expectEqual(@as(u16, 0x4000), turn.channel_number.min);
+    try std.testing.expectEqual(@as(u16, 0x4FFF), turn.channel_number.max);
 }

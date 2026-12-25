@@ -40,8 +40,16 @@ jobs:
       - name: Show toolchain
         run: zig version
 
+      - name: Check RFC manifest offline
+        if: runner.os == 'Linux'
+        run: python3 tools/check_rfc_status.py --offline
+
       - name: Verify on host
         run: zig build verify --summary all
+
+      - name: Native Windows OpenH264 smoke
+        if: runner.os == 'Windows'
+        run: zig build run -- run ch03/05_avi_decode -- --file testdata/rtcbook/ch03/04_AVIPlayer/example.avi --count 1
 
       - name: Cross-compile Windows
         if: runner.os != 'Windows'

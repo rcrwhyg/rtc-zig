@@ -11,7 +11,7 @@
 //! Not implemented here: congestion control, retransmission timers, path MTU
 //! and authentication chunks. The send-side runtime lives in
 //! `sctp_runtime.zig`; stream reset (RFC 6525) and FORWARD-TSN codecs are
-//! below. Chapter 8 layers its own congestion model on top.
+//! below. The ch8 project lesson layers its own congestion model on top.
 
 const std = @import("std");
 

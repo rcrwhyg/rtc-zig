@@ -40,7 +40,9 @@ pub const transport = struct {
 
 pub const channel_number = struct {
     pub const min: u16 = 0x4000;
-    pub const max: u16 = 0x7FFF;
+    /// RFC 8656 section 14.4 / RFC 7983 demultiplexing rules. Values above
+    /// 0x4FFF are reserved and must not be used as TURN channels.
+    pub const max: u16 = 0x4FFF;
 };
 
 pub const default_lifetime: u32 = 600;
@@ -104,7 +106,13 @@ pub const NonceIssuer = struct {
     /// the server keeps no per-nonce state.
     pub fn issue(self: *const NonceIssuer, now_ns: i64, buffer: *[text_length]u8) []const u8 {
         const seconds = secondsSince(now_ns);
-        return std.fmt.bufPrint(buffer, "{x:0>8}{x:0>16}", .{ seconds, self.mac(seconds) }) catch unreachable;
+        var seconds_bytes: [4]u8 = undefined;
+        std.mem.writeInt(u32, &seconds_bytes, seconds, .big);
+        var mac_bytes: [8]u8 = undefined;
+        std.mem.writeInt(u64, &mac_bytes, self.mac(seconds), .big);
+        @memcpy(buffer[0..8], &std.fmt.bytesToHex(seconds_bytes, .lower));
+        @memcpy(buffer[8..24], &std.fmt.bytesToHex(mac_bytes, .lower));
+        return buffer[0..];
     }
 
     pub fn status(self: *const NonceIssuer, nonce: []const u8, now_ns: i64) NonceStatus {
@@ -114,10 +122,10 @@ pub const NonceIssuer = struct {
         if (provided != self.mac(seconds)) return .malformed;
 
         const issued_ns = @as(i64, seconds) * std.time.ns_per_s;
-        if (now_ns - issued_ns > self.lifetime_ns) return .stale;
+        if (now_ns -| issued_ns > self.lifetime_ns) return .stale;
         // A timestamp far in the future means a clock jump or a forgery that
         // guessed the MAC; either way the nonce is not usable.
-        if (issued_ns - now_ns > std.time.ns_per_min) return .malformed;
+        if (issued_ns -| now_ns > std.time.ns_per_min) return .malformed;
         return .valid;
     }
 
@@ -131,7 +139,8 @@ pub const NonceIssuer = struct {
 
     fn secondsSince(now_ns: i64) u32 {
         if (now_ns <= 0) return 0;
-        return @intCast(@divTrunc(now_ns, std.time.ns_per_s));
+        const seconds = @divTrunc(now_ns, std.time.ns_per_s);
+        return @intCast(@min(seconds, std.math.maxInt(u32)));
     }
 };
 
@@ -683,6 +692,13 @@ test "channel bind layout matches RFC 5766" {
 
     const peer_value = message.attribute(attribute_kind.xor_peer_address).?;
     try std.testing.expectEqual(peer, try stun.parseAddress(peer_value, message.transaction_id, true));
+
+    const max_channel = try buildChannelBindRequest(gpa, test_transaction, channel_number.max, peer, auth);
+    defer gpa.free(max_channel);
+    try std.testing.expectError(
+        error.InvalidChannel,
+        buildChannelBindRequest(gpa, test_transaction, channel_number.max + 1, peer, auth),
+    );
 }
 
 test "channel data pads to four bytes and excludes padding from the length" {
@@ -701,7 +717,25 @@ test "channel data pads to four bytes and excludes padding from the length" {
     try std.testing.expectEqualStrings("hello", parsed.payload);
 
     try std.testing.expectError(error.InvalidChannel, buildChannelData(gpa, 0x3FFF, "x"));
-    try std.testing.expect(parseChannelData(message[0..5]) == null);
+    const max_message = try buildChannelData(gpa, channel_number.max, "x");
+    defer gpa.free(max_message);
+    const max_parsed = parseChannelData(max_message).?;
+    try std.testing.expectEqual(@as(u16, 0x4FFF), max_parsed.channel);
+    try std.testing.expectEqualStrings("x", max_parsed.payload);
+    try std.testing.expectError(error.InvalidChannel, buildChannelData(gpa, 0x5000, "x"));
+
+    const reserved = [_]u8{ 0x50, 0x00, 0x00, 0x01, 'x', 0, 0, 0 };
+    try std.testing.expect(parseChannelData(&reserved) == null);
+
+    var prefix: usize = 0;
+    while (prefix < message.len) : (prefix += 1) {
+        _ = parseChannelData(message[0..prefix]);
+    }
+
+    var mutated: [12]u8 = message[0..12].*;
+    try std.testing.expect(parseChannelData(&mutated) != null);
+    mutated[3] ^= 0xff;
+    try std.testing.expect(parseChannelData(&mutated) == null);
 }
 
 test "send indication round trips as a data indication" {

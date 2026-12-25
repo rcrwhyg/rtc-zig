@@ -55,8 +55,20 @@ int rtc_h264_load(const char* path)
         return 0;
     }
 #ifdef _WIN32
-    const char* name = (path != NULL && path[0] != '\0') ? path : "openh264-4.dll";
-    HMODULE module = LoadLibraryA(name);
+    if (path == NULL || path[0] == '\0') {
+        set_error("explicit OpenH264 DLL path required", ERROR_INVALID_PARAMETER);
+        return -1;
+    }
+#ifndef LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR
+#define LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR 0x00000100
+#endif
+#ifndef LOAD_LIBRARY_SEARCH_SYSTEM32
+#define LOAD_LIBRARY_SEARCH_SYSTEM32 0x00000800
+#endif
+    HMODULE module = LoadLibraryExA(
+        path,
+        NULL,
+        LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_SYSTEM32);
     if (module == NULL) {
         set_error("LoadLibrary failed", (unsigned long)GetLastError());
         return -1;

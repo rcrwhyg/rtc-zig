@@ -1,9 +1,10 @@
 //! Session metrics and picture quality measures.
 //!
 //! `Histogram` keeps latency samples and reports percentiles; `SessionReport`
-//! turns raw counters into the rates used in chapter 10 (join success, stall
-//! ratio, frame delivery, bitrate). PSNR and SSIM work on 8-bit grayscale
-//! planes; SSIM uses non-overlapping 8x8 blocks with the standard constants.
+//! turns raw counters into the rates used by the TOC ch10 project lesson group
+//! (join success, stall ratio, frame delivery, bitrate). PSNR and SSIM work on
+//! 8-bit grayscale planes; SSIM uses non-overlapping 8x8 blocks with the
+//! standard constants.
 //!
 //! VMAF, PESQ and POLQA are deliberately not implemented: they need a trained
 //! model, an ITU reference implementation or a commercial license. See

@@ -1,7 +1,7 @@
 //! RIFF/WAVE parsing and canonical PCM encoding.
 //!
-//! Reference: the book's chapter 4 WAV section. Upstream has no WAV code, so
-//! this module is written from the format description.
+//! Provenance: toc-topic (4.1.3 WAV file) + external-spec (RIFF/WAVE) +
+//! project-original. The reference repository has no WAV code.
 //!
 //! Parsing borrows the input: `Info.data(bytes)` points into the caller's
 //! buffer, so a 200 MB file is never copied. Chunks are iterated, never

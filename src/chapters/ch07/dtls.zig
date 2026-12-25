@@ -1,4 +1,4 @@
-//! DTLS 1.2 handshake skeleton (book ch07 / 7.4).
+//! DTLS 1.2 handshake skeleton (TOC ch07 / 7.3.4, project module).
 //!
 //! Runs a cookie round trip and the first flight locally: ClientHello,
 //! HelloVerifyRequest, a second ClientHello with the cookie, and ServerHello.

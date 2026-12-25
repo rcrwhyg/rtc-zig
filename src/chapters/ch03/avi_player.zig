@@ -1,4 +1,4 @@
-//! AVI player lesson (book ch03 / 3.4; upstream `ch03/04_AVIPlayer`).
+//! AVI player lesson (TOC ch03 / 3.4.2; upstream `ch03/04_AVIPlayer`).
 //!
 //! The upstream sample is a dozen lines of OpenCV: it hands the file to
 //! `cv2.VideoCapture` and draws frames. Nothing about the container is visible,
@@ -6,7 +6,7 @@
 //!
 //! This lesson walks the RIFF/AVI structure, reports what is inside, and shows
 //! the video frames the way the container stores them: H.264 access units with
-//! Annex-B start codes. Decoding them needs a codec, which is chapter 6; what
+//! Annex-B start codes. Decoding them needs a codec, covered by the ch6 lessons; what
 //! is verified here is the container and the frame boundaries.
 //!
 //! Run:
@@ -148,7 +148,7 @@ fn writeFrame(writer: *std.Io.Writer, file: *const avi.File, data: []const u8, i
 }
 
 /// Splits Annex-B payloads and reports the NAL unit type. A full parser belongs
-/// to chapter 6; this is enough to prove the frame boundaries are right.
+/// to the codec lessons; this is enough to prove the frame boundaries are right.
 fn writeNalUnits(writer: *std.Io.Writer, payload: []const u8) !void {
     var offset: usize = 0;
     var index: usize = 0;
@@ -219,7 +219,7 @@ fn writeUsage(writer: *std.Io.Writer) !void {
         \\  --keyframes        list the key frames
         \\
         \\The sample stream is H.264, so frames are shown as NAL units rather
-        \\than decoded images. Decoding is chapter 6.
+        \\than decoded images. Decoding is covered by the ch6 lessons.
         \\
     );
 }

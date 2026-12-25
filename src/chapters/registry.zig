@@ -85,29 +85,24 @@ pub const all = [_]Lesson{
         .run = @import("ch04/wav_info.zig").run,
     },
     .{
-        .name = "ch04/02_mix_resample",
-        .title = "Mix + resample (two tones -> WAV)",
-        .run = @import("ch04/mix_resample.zig").run,
-    },
-    .{
-        .name = "ch04/03_audio_devices",
+        .name = "ch04/02_audio_devices",
         .title = "Audio devices (capture/render)",
         .run = @import("ch04/audio_devices.zig").run,
     },
     .{
-        .name = "ch04/04_audio_capture",
+        .name = "ch04/03_audio_capture",
         .title = "Audio capture (WASAPI -> WAV)",
         .run = @import("ch04/audio_capture.zig").run,
     },
     .{
-        .name = "ch04/05_audio_render",
-        .title = "Audio render (WASAPI sine)",
-        .run = @import("ch04/audio_render.zig").run,
-    },
-    .{
-        .name = "ch04/06_agc_vad",
+        .name = "ch04/04_agc_vad",
         .title = "AGC + VAD (synthetic signal)",
         .run = @import("ch04/agc_vad.zig").run,
+    },
+    .{
+        .name = "ch04/05_aec_ans",
+        .title = "AEC + ANS (synthetic echo and noise)",
+        .run = @import("ch04/aec_ans.zig").run,
     },
     .{
         .name = "ch05/01_av_sync",
@@ -115,9 +110,14 @@ pub const all = [_]Lesson{
         .run = @import("ch05/av_sync.zig").run,
     },
     .{
-        .name = "ch05/02_aec_ans",
-        .title = "AEC + ANS (synthetic echo and noise)",
-        .run = @import("ch05/aec_ans.zig").run,
+        .name = "ch05/02_audio_render",
+        .title = "Audio render (WASAPI sine)",
+        .run = @import("ch05/audio_render.zig").run,
+    },
+    .{
+        .name = "ch05/03_mix_resample",
+        .title = "Mix + resample (two tones -> WAV)",
+        .run = @import("ch05/mix_resample.zig").run,
     },
     .{
         .name = "ch06/01_deflate",

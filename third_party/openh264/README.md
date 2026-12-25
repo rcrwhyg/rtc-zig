@@ -25,11 +25,16 @@ IDs are:
 | `codec_def.h` | `4f7eb9d88d07d87003cc855e40e834d9dd1de000` |
 | `codec_ver.h` | `06d5efcd22bd5dcd57cca5a407c5fdbe14004cc9` |
 
-The DLL is loaded at run time by `src/codec/openh264_shim.c`; it is not linked,
-so a missing file only disables the decode lesson.
+The DLL is not linked. On Windows, `src/codec/openh264_windows.zig` resolves the
+supplied path to a canonical absolute path, reads it with a 16 MiB cap, and
+requires the SHA-256 above before calling the C bridge. The bridge uses
+`LoadLibraryExA` with `LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR |
+LOAD_LIBRARY_SEARCH_SYSTEM32`; a bare file name or a hash mismatch is rejected.
+The C build and hash-comparison logic are cross-compiled from macOS, but real
+DLL loading and decode still require native Windows verification.
 
 ```sh
 rtc-zig run ch03/05_avi_decode -- --count 3
-# or point at another copy:
+# or point at an exact, verified copy:
 rtc-zig run ch03/05_avi_decode -- --dll C:\path\to\openh264-4.dll
 ```

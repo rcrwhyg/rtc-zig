@@ -2,24 +2,58 @@
 
 ## 当前状态（2026-12-25）
 
-全书 10 章移植、协议扩展和 macOS 稳定性收敛已经完成，项目进入“保持基线可验证、
-补齐当前 RFC 基线缺口、再逐项迁移到现行标准”的阶段。
+项目已经完成“课程可运行、基线可验证、缺口可追踪”的收敛，但还没有完成
+“随书全部平台示例逐一移植”“完整跨平台媒体栈”或“生产级 WebRTC 实现”。
+当前进入“补齐协议运行时缺口、建立主力平台原生后端、清理 Zig 工程债务、再做
+现行标准迁移”的阶段。
 
-| 项目 | 状态 |
-|------|------|
+| 项目 | 当前事实 |
+|------|----------|
 | Zig `0.17.1` 工具链 | 官方稳定版；`.zigversion`、`build.zig.zon`、技能与文档统一 |
-| 构建与测试 | 133 个 Zig 文件；392/392 单测；`zig build verify` |
-| macOS | 本机测试、格式、CLI 冒烟、平台降级与 Windows 交叉编译全部通过 |
-| Windows | 仍保留 Media Foundation、WASAPI、OpenH264 运行时路径；0.17.1 需在 Windows 重新实测 |
-| 课程 | 62 门；第 1-10 章移植完成，平台专用课程在 macOS 正常降级 |
-| AI 协作 | 精简 `AGENTS.md` + `doc/ai/collaboration.md` + 1 个项目技能；3 个通用技能由全局环境提供 |
-| 知识导航 | `doc/learning/README.md` + `doc/rfc/` 基线/现行标准/缺口矩阵 |
+| 构建与测试 | 134 个 Zig 文件；62 门课程；400 个测试声明；`zig build verify` 通过 |
+| 源码覆盖 | 外部参考仓库包含 `Common/` 和 `ch01`-`ch04`；`ch04` 仅枚举音频设备。Zig 参考主线覆盖可核对源码，并以明确标注的原创实验补足平台、预处理和目录第 5-10 章主题 |
+| macOS | 主机测试、格式、CLI 冒烟、平台降级与 Windows 交叉编译通过；原生采集/音频仍是 stub |
+| Windows x64 | 有 Media Foundation、WASAPI、固定 SHA-256 的 OpenH264 路径；已配置原生 CI 冒烟，待下一次 Actions 实测确认 |
+| Linux x64 | 原生运行纯 Zig 测试；V4L2/ALSA 后端尚未实现 |
+| Android/iOS | arm64 纯 Zig `compile-check`；不是设备运行时或移动采集/渲染支持 |
+| 协议状态 | 线格式、状态机、向量和 loopback 子集已具备；各协议缺口以 `doc/rfc/` 与本文 `P1` 为准 |
+| RFC 治理 | `doc/rfc/status.json` + `tools/check_rfc_status.py`；离线检查进入 CI，每周联网巡检 RFC Editor 元数据 |
+| AI 协作 | `AGENTS.md` + `doc/ai/collaboration.md` + 1 个项目技能；通用 Zig/RTC 规则由全局技能提供 |
 | 开源许可 | 原创代码与文档采用 Apache-2.0 或 MIT 双许可；第三方单独声明 |
 | 外部源码 | <https://github.com/davidapp/rtcbook>，只链接不内置 |
-| GitHub CI | Ubuntu、macOS、Windows 原生 `zig build verify`；非 Windows 交叉编译 Windows；Android/iOS 纯 Zig 编译检查 |
 
 > 重要平台限制：部分 Windows 网络规避最初在 Zig 0.17.0 上实测，现作为保守约束
 > 保留到 Windows + 0.17.1 复测；详见 `doc/zig/0.17-notes.md` 第 15 节。
+
+### 完成度定义
+
+“可编译”“有课程”“符合标准”“全平台可用”是四个不同结论，后续工作必须使用
+同一套标签：
+
+| 标签 | 含义 | 证据要求 |
+|------|------|----------|
+| 参考移植 | 对照 `davidapp/rtcbook` 的可观察行为实现 | 源路径映射、字节/行为差异记录、测试 |
+| 标准库替代 | Zig 标准库已有等价能力，不再机械翻译 C++ | API 映射与调用方测试 |
+| 平台替换/后端 | 保留统一接口，底层改用另一套平台 API | 当前平台实测 + 其他目标编译/降级 |
+| 原创扩展 | 上游没有可运行工程，按已核实目录主题与公开标准独立设计 | 明确标注原创、独立向量或合成实验 |
+| 计划中 | 尚未实现，不得使用完成勾选或过去时 | 路线图 ID、验收条件、风险 |
+
+`✅` 只表示该模块/课程在当前仓库有实现和验证证据，不等于完整 RFC 一致性，
+也不等于 Windows、macOS、Linux、Android、iOS 都能原生运行。
+
+### 平台与验证矩阵
+
+| 平台 | 纯 Zig 模块 | 原生媒体后端 | CI/本机证据 |
+|------|-------------|--------------|-------------|
+| macOS arm64 | 已运行 | 无；AVFoundation/CoreAudio 计划中 | 本机 `zig build verify`、ReleaseSafe/ReleaseFast、平台降级和跨编译 |
+| Windows x64 | 已运行 | Media Foundation、WASAPI、OpenH264 | CI 原生 `verify` + OpenH264 冒烟配置；0.17.1 行为待 CI 确认 |
+| Linux x64 | 已运行 | 无；V4L2/ALSA 计划中 | CI 原生 `verify` 与 RFC 离线检查 |
+| Android arm64 | 编译检查 | 无；Camera/AAudio 计划中 | CI `compile-check`，不运行设备课程 |
+| iOS arm64 | 编译检查 | 无；AVFoundation/CoreAudio 计划中 | CI `compile-check`，不运行设备课程 |
+
+CI 的移动端任务只证明纯 Zig 代码可为目标编译。浏览器 WebRTC、真实 NAT/TURN、
+摄像头、麦克风和移动设备运行时必须单独列为互操作或设备验收，不能由单元测试
+数量替代。
 
 ## 阶段 0：基础设施（已完成）
 
@@ -90,11 +124,11 @@
 | `ch04/01_wav_info` | 解析并打印 WAV 信息 | ✅ 生成 440 Hz 后自解析；Python `wave` 交叉验证 |
 | `audio/resample.zig` | 线性 + 多相 | ✅ 线性；48k→16k 长度/峰值/过零一致 |
 | `audio/mixer.zig` | 混音、增益、限幅 | ✅ 削波前峰值与超限样本计数 |
-| `ch04/02_mix_resample` | 两路正弦波混音/重采样 → WAV | ✅ 正常 0 削波；1.5 倍增益 45,760 样本削波 |
+| `ch05/03_mix_resample` | 两路正弦波混音/重采样 → WAV | ✅ 正常 0 削波；1.5 倍增益 45,760 样本削波 |
 | `audio/preprocess.zig` | VAD/AGC 简化版 | ✅ 极静→响 0 削波；VAD 51% active |
 | `audio/aec.zig` | NLMS 回声消除 + 双讲冻结 | ✅ 合成回声 ERLE 18.6 dB |
 | `audio/fft.zig` + `audio/ans.zig` | radix-2 FFT + 谱减法 | ✅ 噪声尾部 −18.2 dB |
-| `ch05/02_aec_ans` | 合成回声/噪声课程 | ✅ 5 s、双讲 1.03 s、四个 WAV |
+| `ch04/05_aec_ans` | 合成回声/噪声课程 | ✅ 5 s、双讲 1.03 s、四个 WAV |
 | `audio/device.zig` + Windows | WASAPI 枚举/采集/渲染 | ✅ 本机麦克风/扬声器验证 |
 | `ch04/03..05` | 设备枚举、采集 WAV、渲染正弦 | ✅ 采集 198 包/2 s；渲染 97,056 帧/2 s |
 | `av/sync.zig` | 音频主时钟 + 视频 wait/present/drop | ✅ 单测覆盖位置换算与三种决策 |
@@ -135,7 +169,7 @@
 | `rtc/sctp.zig` | SCTP/DataChannel 编解码、AUTH、部分可靠与流复位 | ✅ CRC-32c、DATA/SACK/INIT、DCEP、FORWARD-TSN、RE-CONFIG、AUTH、HEARTBEAT-ACK、add-streams；`ch07/09_sctp`、`ch07/28_sctp_auth`、`ch07/30_sctp_reconfig` |
 | `rtc/sctp_runtime.zig` | 发送端拥塞控制、RTO、重传队列、多路径与 PMTU | ✅ 慢启动/拥塞避免/快速重传/超时、SSN 重置、PathMtu、PathSet 心跳选主；`ch07/23_sctp_runtime`、`ch07/29_sctp_paths` |
 | `rtc/dtls.zig` | DTLS 记录层/握手/认证 | ✅ cookie、X25519、PRF、AES-GCM、Finished、分片/重传、ECDSA ServerKeyExchange、CertificateVerify；`ch07/06_dtls`、`ch07/11_dtls_link`、`ch07/15_dtls_auth`、`ch07/17_dtls_verify` |
-| `rtc/x509.zig` | 最小 X.509 DER（P-256）、签发、链验证与 CRL | ✅ 自签名/CA 签发、有效期、CA 位、keyUsage、pathLen、SAN、签名、信任锚、CRL；OpenSSL 复核；`ch07/16_dtls_cert`、`ch07/19_dtls_chain` |
+| `rtc/x509.zig` | 最小 X.509 DER（P-256）、签发、链验证、名称约束、CRL 与 basic OCSP | ✅ 自签名/CA 签发、有效期、CA 位、keyUsage、pathLen、SAN（IPv4/IPv6/URI/DNS）、dNS/URI/iPAddress nameConstraints、签名、信任锚、直接 CRL、basic OCSP/CertID/时间窗口；OpenSSL 复核；`ch07/16_dtls_cert`、`ch07/19_dtls_chain` |
 | `rtc/srtp.zig` | SRTP/SRTCP AES-CM/HMAC-SHA1（含 MKI/KDR）与 AES-128/256-GCM（含 MKI） | ✅ RFC 3711 KDF/AES-CM 向量；RFC 5764 导出；SRTCP/重放/ROC；MKI 两种布局；非零 KDR（Node 向量）；RFC 7714 §16/§17 向量；`ch07/12_srtp`…`ch07/20_srtp_kdr` |
 | `rtc/rtp.zig` / `rtcp.zig` | 包解析、序列号、SR/RR/SDES | ✅ RTP 头/扩展；RTCP SR/SDES/BYE；`ch07/04_rtp_rtcp` |
 | `rtc/rtcp_fb.zig` | NACK/PLI/FIR/REMB/TWCC | ✅ 游程与状态向量块、带宽指数编码；`ch07/05_rtcp_feedback` |
@@ -161,63 +195,125 @@
 
 ## 平台优先级
 
-| 平台 | 当前状态 | 后续优先级 |
-|------|----------|------------|
-| macOS | 纯 Zig 模块、测试、CLI 与 Windows 交叉编译已验证；原生采集/音频仍是 stub | P0 开发主机；P2 原生后端 |
-| Windows x64 | Media Foundation、WASAPI、OpenH264 路径完整；CI 增加 H.264 一帧冒烟 | P0 保持平台主路径 |
-| Linux x64 | 代码具备 comptime 隔离，CI 原生运行测试 | P1 服务器主路径；P2 V4L2/ALSA |
-| Android/iOS | CI 做 arm64 纯 Zig 编译检查；原生采集/渲染未建立 | P3 需要移动工具链、权限与生命周期设计 |
+| 平台 | 已有能力 | 主要缺口 | 优先级与目标 |
+|------|----------|----------|--------------|
+| macOS arm64 | 纯 Zig 测试、CLI、平台降级、跨编译 | AVFoundation 采集、CoreAudio 采集/渲染 | P1 主力开发主机；优先建立原生媒体后端 |
+| Windows x64 | Media Foundation、WASAPI、固定哈希 OpenH264 | 0.17.1 原生 CI 复测、网络规避复核 | P0 保持主运行路径；先确认现有后端 |
+| Linux x64 | CI 原生运行纯 Zig 测试 | V4L2、ALSA | P2 服务器主路径；补采集/音频后端 |
+| Android/iOS | arm64 纯 Zig `compile-check` | SDK/设备运行、权限、生命周期、Camera/AAudio/AVFoundation | P3 先稳定接口和编译门禁，环境具备后再做设备运行时 |
 
 纯 Zig 模块必须全平台可编译；平台后端用 comptime 隔离。
 
 ## 质量门槛
 
-每个阶段结束前必须满足：
+每个里程碑结束前必须满足：
 
 1. `zig build verify` 通过，新增模块有边界/错误测试；
 2. 当前主机与至少一个其他主要目标的编译路径不被占位实现破坏；
 3. 至少一个可运行课程演示该阶段核心概念；
-4. `doc/rtcbook/chapter-map.md` 与 `doc/roadmap.md` 状态更新；
+4. `doc/status.md`、`doc/roadmap.md`、`doc/rtcbook/chapter-map.md` 与 `doc/rfc/` 状态同步；
 5. 无未解释的第三方依赖；
-6. 没有把书籍正文、图表或随书源码树提交进仓库；外部参考只保存链接与逻辑路径映射。
+6. 没有把书籍正文、图表或随书源码树提交进仓库；外部参考只保存链接与逻辑路径映射；
+7. 协议改动必须包含精确布局、截断/边界输入、错误路径和向量或独立工具证据；
+8. 未支持平台必须返回明确错误并可编译，不得用公开 API 的 panic 代替能力检查；
+9. 计划项只能写 **planned**，完成项必须附可复现命令或测试证据。
 
-## 近期下一步（建议顺序）
+## 后续工作目标与里程碑
 
-### 阶段 A：基线稳定化（本轮完成）
+以下 ID 作为后续任务和提交说明的稳定引用。协议与平台两条工作流可以并行，但同一
+里程碑不得把“计划完成”写成“已经完成”。
 
-- 统一 Zig `0.17.1`，修复 macOS 非 Windows stub，增加 `zig build verify`。
-- 重构 AI 协作入口、课程专属项目技能、全局通用技能路由、学习路线与 RFC 索引。
-- 用实测结果修正 README、setup、status、overview 和路线图。
+### M0：可信基线（本轮完成）
 
-验收：macOS `zig build verify`、392/392 测试、平台降级冒烟、
-`zig build -Dtarget=x86_64-windows` 以及 Android/iOS `compile-check` 通过。
+已完成：
 
-### 阶段 B：补齐当前协议基线
+- Zig `0.17.1`、134 个 Zig 文件、62 门课程、400 个测试声明；本机 `zig build verify`
+  通过，ReleaseSafe/ReleaseFast 测试通过，Windows 交叉编译和 Android/iOS
+  `compile-check` 通过。
+- P0 协议加固：TURN channel 范围收敛到 `0x4000..0x4FFF`，成功 Allocate 按事务
+  ID 重放原响应，不同事务返回 437；DTLS/ICE/SRTP/UTF-8/TWCC 的外部输入路径清理了
+  断言和 `unreachable` 风险；OpenH264 固定 SHA-256 并通过规范化绝对路径加载。
+- RFC 治理：`doc/rfc/status.json` 为机器可读基线，`tools/check_rfc_status.py
+  --offline` 进入 CI，RFC Editor 联网检查由周工作流执行。
+- 完成度口径：本文件定义参考移植、标准库替代、平台后端、原创扩展和计划中五类，
+  并把平台矩阵与协议缺口作为后续验收依据。
 
-优先在现有线格式内完成，不混入标准升级：
+验收命令：
 
-1. X.509 `nameConstraints`、OCSP、间接/delta CRL。
-2. TURN 控制连接 TLS、完整入站 peer 运行时和事务重传缓存。
-3. SCTP I-DATA、AUTH 密钥管理 chunk、多路径 cwnd/SACK 统计。
-4. SRTP `KeySchedule` 自动接入 `Context`；ICE 常驻事件循环与 TURN 候选收集。
-5. RTCP RFC 8888 CCFB 与现有 TWCC 的对照实现。
+```sh
+zig build verify --summary all
+zig build test -Doptimize=ReleaseSafe --summary all
+zig build test -Doptimize=ReleaseFast --summary all
+zig build -Dtarget=x86_64-windows --summary all
+zig build compile-check -Dtarget=aarch64-linux-android --summary all
+zig build compile-check -Dtarget=aarch64-ios --summary all
+python3 tools/check_rfc_status.py --offline
+```
 
-### 阶段 C：现行标准迁移
+### M1：补齐当前协议基线（P1，先做）
 
-每项都保留旧基线测试并增加迁移开关或独立模块：
+目标是在现有线格式内补齐运行时和验证缺口，不把新 RFC 迁移混进这些任务。
 
-1. STUN RFC 5389 → RFC 8489（优先 MESSAGE-INTEGRITY-SHA256）。
-2. TURN RFC 5766 → RFC 8656。
-3. SCTP RFC 4960 → RFC 9260。
-4. SDP RFC 4566 → RFC 8866。
-5. DTLS 1.2 RFC 6347 → DTLS 1.3 RFC 9147。
+| ID | 工作项 | 完成条件 |
+|----|--------|----------|
+| `P1-X509` | X.509 约束与撤销补齐（进行中） | IPv6 SAN、dNS/URI/iPAddress nameConstraints、basic OCSP（CertID/状态/时间/签发者签名）已完成并由 OpenSSL 复核；剩余间接/delta CRL，以及 OCSP 委托 responder/EKU/RFC 9654 Nonce/HTTP |
+| `P1-TURN` | 控制连接 TLS、完整入站 peer 运行时、非 Allocate 通用事务缓存 | TLS 传输适配层与故障路径；入站 peer 课程闭环；缓存命中/过期/跨用户隔离测试；保留现有 437/replay 语义 |
+| `P1-SCTP` | I-DATA、AUTH 密钥管理（HMAC ID 0）、按路径 SACK/cwnd、Incoming SSN Reset | 分片/重组/丢弃/重传/密钥轮换和路径切换测试；与现有 DATA/AUTH 路径共存 |
+| `P1-SRTP` | `KeySchedule` 自动接入 `Context`；明确 AES-f8 边界 | 跨 KDR interval、乱序、旧包拒绝和自动索引选钥测试；AES-f8 要么实现，要么在 API/文档明确不支持 |
+| `P1-ICE` | 常驻事件循环、consent 调度、TURN 候选自动收集 | 时间由调用方注入的可测试事件循环；候选收集与 TURN 失败回退；现有 loopback 课程迁移到新调度器 |
+| `P1-RTCP` | RFC 8888 CCFB（FMT=11） | 精确布局、状态块边界、与现有 TWCC 同轨迹对照；不把草案 TWCC 改称 RFC |
 
-### 阶段 D：平台与端到端能力
+执行顺序建议：`P1-X509` → `P1-TURN` → `P1-SCTP` → `P1-SRTP` → `P1-ICE` →
+`P1-RTCP`。每项都要更新 `doc/rfc/`、`doc/status.md`、`doc/rtc/advanced.md` 和课程表。
 
-1. 给 macOS 增加 AVFoundation/CoreAudio 后端，给 Linux 增加 V4L2/ALSA；继续保留 stub。
-2. 补齐 Opus/fMP4、可控真实 SFU 子集和质量工具回归门禁。
-3. 在 Windows 0.17.1 复测全部平台课程，并把 Linux/macOS/Windows 验证记录固化到 CI 或等价自动流程。
-4. 保持 legacy 颜色向量（850 条）与 exact 向量（1372 条）分离，不以 exact 静默改变兼容输出。
+### M2：平台后端与真实运行（P1/P2）
+
+| ID | 平台 | 工作项 | 完成条件 |
+|----|------|--------|----------|
+| `P1-MAC` | macOS | AVFoundation 采集、CoreAudio 采集/渲染 | 统一接口不暴露 Apple 类型；权限/设备缺失返回明确错误；合成数据和硬件冒烟分离；不把 macOS stub 当成实现 |
+| `P0-WIN` | Windows x64 | 0.17.1 原生 CI 复测、现有网络规避复核 | 原生 CI 真正跑通 `verify`、OpenH264 一帧解码和平台降级；记录 Windows 专属限制 |
+| `P2-LINUX` | Linux x64 | V4L2 采集、ALSA 采集/渲染 | 编译与接口测试先通过，服务器端无设备测试可用合成帧/合成音频 |
+| `P3-MOBILE` | Android/iOS | 保持编译门禁，补后端接口契约 | 先记录权限、生命周期、线程和 SDK 限制；只有环境具备时才增加真实设备/模拟器运行时，不能把 `compile-check` 写成移动支持 |
+
+### M3：Zig 工程债务与验证深度（P2）
+
+- `P2-ZIGAPI`：替换 10 处 `std.fmt.allocPrint`；Windows 系统库显式
+  `.use_pkg_config = .no`；消除 WASAPI `shared_error` 跨调用全局状态；公开 stub
+  不再使用 `unreachable`。
+- `P2-MODULES`：按 `wire` / `state` / `runtime` / `vector` 拆分超长模块，优先
+  `dtls.zig`、`srtp.zig`、`sctp.zig`、`turn_server.zig`、`x509.zig`、`ice.zig`。
+- `P2-ALLOC`：为 SDP、STUN、DTLS、X.509、SCTP、JPEG、MP4 等外部字节解析器加入
+  `std.testing.checkAllAllocationFailures` 或等价 OOM 注入，并增加 property/fuzz
+  用例；所有失败路径不得泄漏或 panic。
+- `P2-RUNTIME`：Hello 服务端提供可取消的关闭路径，避免客户端不断开时 `stop` 长时间
+  阻塞；发送队列保留有界语义并避免不必要的 O(n) 头部删除。
+- `P2-INTEROP`：把 Wireshark/OpenSSL/Node/ffmpeg/Python 独立脚本纳入定期或手动 CI，
+  区分“官方向量”“独立脚本”“loopback”“真实外部互通”四层证据。
+
+### M4：现行标准迁移（P2）
+
+每项保留旧基线测试并增加独立模块或显式兼容开关：
+
+| 当前基线 | 迁移目标 | 重点 |
+|----------|----------|------|
+| SDP RFC 4566 | RFC 8866 | 新语法属性、兼容解析与旧测试 |
+| STUN RFC 5389 | RFC 8489 | MESSAGE-INTEGRITY-SHA256、nonce/事务规则 |
+| TURN RFC 5766 | RFC 8656 | ADDRESS-FAMILY、TLS/权限/事务层 |
+| SCTP RFC 4960 | RFC 9260 | I-DATA、AUTH 密钥管理、拥塞与重配置 |
+| DTLS 1.2 RFC 6347 | DTLS 1.3 RFC 9147 | 独立记录/握手层，不能静默替换 1.2 |
+
+`tools/check_rfc_status.py` 负责发现替代链漂移，`doc/rfc/status.json` 负责固定
+机器可读映射；两者不替代 RFC 原文核对、向量和互操作测试。
+
+### M5：教学与能力扩展（P3）
+
+1. Opus/Ogg、fMP4、FLV、ZIP 与 FFmpeg 封装：先做格式/封装，解码优先复用外部库，
+   引入前记录许可证和依赖边界。
+2. 可控真实 SFU 子集：SSRC/序列号重写、选择性转发、订阅管理、拥塞反馈闭环；
+   先以三端 loopback 和指标验收。
+3. 质量与算法进阶：AEC 延迟估计/非线性回声、ANS 噪声跟踪、GCC/BBR 风格拥塞控制、
+   自适应 FEC；每项都要有独立基准，不能只以合成演示代替算法正确性。
+4. 移动端真实运行时作为独立阶段，不在缺少 SDK/设备环境时提前承诺时间表。
 
 ## 风险登记
 
@@ -229,3 +325,5 @@
 | 主机序协议字段 | 互通错误 | 显式端序 API + 字节布局测试 |
 | 实时测试不稳定 | 假失败 | 离散事件模拟；避免依赖 sleep |
 | 书籍内容版权 | 法律风险 | 只写摘要与自己的实现；引用上游 MIT 代码 |
+| 完成度口径漂移 | 读者把教学子集误认为标准实现 | 使用完成度标签和平台矩阵；计划项写 planned |
+| 平台能力被 compile-check 误报 | 跨端承诺失真 | 把编译、运行、硬件和外部互通分层记录 |

@@ -1,4 +1,7 @@
-//! Audio device enumeration (book ch04 / 4.4, upstream `ch02_AudioDevice_*`).
+//! Audio device enumeration for the directory topics 4.2/4.3.
+//!
+//! Provenance: reference-source (`davidapp/rtcbook/ch04/02_AudioDevice_mac` and
+//! `_ios` enumerate devices only) + project-original Windows WASAPI backend.
 //!
 //! Capture and render endpoints are listed separately; the default endpoint
 //! for each flow is marked. WASAPI shared mode uses the system mix format, so
@@ -58,7 +61,7 @@ fn writeUsage(writer: *std.Io.Writer) !void {
         \\List audio capture and render devices and mark the default endpoint.
         \\
         \\Usage:
-        \\  rtc-zig run ch04/03_audio_devices
+        \\  rtc-zig run ch04/02_audio_devices
         \\
     );
 }

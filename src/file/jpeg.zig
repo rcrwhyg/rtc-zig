@@ -1,8 +1,9 @@
 //! Baseline JPEG decoder.
 //!
-//! Reference: the book's chapter 6 JPEG section. The upstream
-//! `Common/File/DJpegFile.*` is a placeholder, so this is an independent
-//! implementation of the baseline sequential DCT subset:
+//! Provenance: toc-topic (6.2 JPEG) + external-spec (ITU-T T.81 / JPEG) +
+//! project-original. The reference `Common/File/DJpegFile.*` is a placeholder,
+//! so this is an independent implementation of the baseline sequential DCT
+//! subset:
 //!
 //!   * SOI, APPn, DQT, SOF0, DHT, DRI, SOS and EOI markers;
 //!   * 8-bit samples, one or three components, 4:4:4 / 4:2:2 / 4:2:0;

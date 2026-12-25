@@ -1,11 +1,12 @@
-//! OpenH264 backend: flat C bridge (`openh264_shim.c`) over the vendored DLL.
+//! OpenH264 backend: flat C bridge (`openh264_shim.c`) over the pinned DLL.
 //!
 //! The bridge is compiled as C and loads `openh264-4.dll` with
-//! `LoadLibraryA`, so calling the codec never depends on the MinGW/MSVC C++
-//! class ABI. See `openh264_shim.c` for the details.
+//! `LoadLibraryExA` from a canonical absolute path, so calling the codec never
+//! depends on the MinGW/MSVC C++ class ABI or Windows DLL search-path rules.
 
 const std = @import("std");
 const Frame = @import("../video/frame.zig").Frame;
+const binary = @import("openh264_binary.zig");
 
 extern fn rtc_h264_load(path: ?[*:0]const u8) c_int;
 extern fn rtc_h264_last_error() [*:0]const u8;
@@ -43,15 +44,23 @@ extern fn rtc_h264_flush(
 pub const Decoder = struct {
     handle: *anyopaque,
 
-    pub fn init(gpa: std.mem.Allocator, dll_path: ?[]const u8) !Decoder {
-        const path_z = if (dll_path) |path| blk: {
-            const buffer = try gpa.allocSentinel(u8, path.len, 0);
-            @memcpy(buffer, path);
-            break :blk buffer;
-        } else null;
-        defer if (path_z) |path| gpa.free(path);
+    pub fn init(gpa: std.mem.Allocator, io: std.Io, dll_path: []const u8) !Decoder {
+        if (dll_path.len == 0) return error.OpenH264Unavailable;
 
-        if (rtc_h264_load(if (path_z) |path| path.ptr else null) != 0) {
+        const canonical = std.Io.Dir.cwd().realPathFileAlloc(io, dll_path, gpa) catch
+            return error.OpenH264Unavailable;
+        defer gpa.free(canonical);
+
+        const bytes = std.Io.Dir.cwd().readFileAlloc(
+            io,
+            canonical,
+            gpa,
+            .limited(binary.max_binary_bytes),
+        ) catch return error.OpenH264Unavailable;
+        defer gpa.free(bytes);
+
+        if (!binary.isTrustedDll(bytes)) return error.OpenH264HashMismatch;
+        if (rtc_h264_load(canonical.ptr) != 0) {
             return error.OpenH264Unavailable;
         }
         const handle = rtc_h264_create() orelse return error.CreateFailed;

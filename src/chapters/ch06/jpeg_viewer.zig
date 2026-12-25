@@ -1,4 +1,4 @@
-//! Baseline JPEG viewer (book ch06 / 6.2).
+//! Baseline JPEG viewer (TOC ch06 / 6.2).
 //!
 //! Decodes a baseline JPEG to RGB24, prints its average colour and a small
 //! ASCII preview, and writes a PPM so an external viewer can check the result.

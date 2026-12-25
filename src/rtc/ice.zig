@@ -25,6 +25,7 @@ const stun = @import("stun.zig");
 
 pub const Error = stun.Error || error{
     InvalidCandidate,
+    InvalidComponent,
     InvalidCredentials,
     NotReady,
 };
@@ -257,8 +258,8 @@ pub fn typePreference(kind: CandidateKind) u8 {
 }
 
 /// RFC 8445 section 5.1.2.1: (2^24)*type + (2^8)*local + (256 - component).
-pub fn candidatePriority(kind: CandidateKind, local_preference: u16, component: u16) u32 {
-    std.debug.assert(component >= 1 and component <= 256);
+pub fn candidatePriority(kind: CandidateKind, local_preference: u16, component: u16) error{InvalidComponent}!u32 {
+    if (component < 1 or component > 256) return error.InvalidComponent;
     return (@as(u32, typePreference(kind)) << 24) |
         (@as(u32, local_preference) << 8) |
         (256 - @as(u32, component));
@@ -970,9 +971,11 @@ test "invalid candidates are rejected" {
 }
 
 test "candidate priority follows RFC 8445" {
-    try std.testing.expectEqual(@as(u32, 0x7EFF_FFFF), candidatePriority(.host, 65535, 1));
-    try std.testing.expectEqual(@as(u32, 0x64FF_FFFE), candidatePriority(.srflx, 65535, 2));
-    try std.testing.expectEqual(@as(u32, 0x0000_00FF), candidatePriority(.relay, 0, 1));
+    try std.testing.expectEqual(@as(u32, 0x7EFF_FFFF), try candidatePriority(.host, 65535, 1));
+    try std.testing.expectEqual(@as(u32, 0x64FF_FFFE), try candidatePriority(.srflx, 65535, 2));
+    try std.testing.expectEqual(@as(u32, 0x0000_00FF), try candidatePriority(.relay, 0, 1));
+    try std.testing.expectError(error.InvalidComponent, candidatePriority(.host, 65535, 0));
+    try std.testing.expectError(error.InvalidComponent, candidatePriority(.host, 65535, 257));
 }
 
 test "foundations group by type, base IP and transport" {

@@ -1,4 +1,4 @@
-//! Jitter buffer trade-off (book ch08 / 8.3).
+//! Jitter buffer trade-off (TOC ch08 / 8.3).
 //!
 //! 300 frames are sent every 20 ms with 5% loss and 0-44 ms of jitter, which
 //! reorders some of them. The lesson plays the same arrivals through a fixed

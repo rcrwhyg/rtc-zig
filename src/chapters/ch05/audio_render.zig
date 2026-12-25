@@ -1,12 +1,14 @@
-//! Play a generated tone on the default (or chosen) render device
-//! (book ch04 / 4.5).
+//! Play a generated tone on the default (or chosen) render device.
+//!
+//! Provenance: toc-topic (5.2 platform audio rendering) + project-original.
+//! The WASAPI backend is a project implementation, not a book source port.
 //!
 //! The callback fills one engine buffer at a time with a continuous sine. The
 //! lesson reports how many buffers were delivered and how many callback gaps
 //! were longer than two buffer durations (a rough underrun/glitch count).
 //!
-//!   rtc-zig run ch04/05_audio_render
-//!   rtc-zig run ch04/05_audio_render -- --seconds 2 --freq 440 --amplitude 0.15
+//!   rtc-zig run ch05/02_audio_render
+//!   rtc-zig run ch05/02_audio_render -- --seconds 2 --freq 440 --amplitude 0.15
 
 const std = @import("std");
 const Context = @import("../context.zig").Context;
@@ -153,7 +155,7 @@ fn writeUsage(writer: *std.Io.Writer) !void {
         \\Play a sine tone on a render device.
         \\
         \\Usage:
-        \\  rtc-zig run ch04/05_audio_render [options]
+        \\  rtc-zig run ch05/02_audio_render [options]
         \\
         \\Options:
         \\  --device <index>   Render device index (default: system default)

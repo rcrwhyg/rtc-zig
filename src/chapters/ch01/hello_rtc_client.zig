@@ -1,4 +1,4 @@
-//! HelloRTC client lesson (book ch01 / 1.4.4).
+//! HelloRTC client lesson (TOC ch01 / 1.4.4).
 //!
 //! Start the server in another terminal, then run:
 //!   rtc-zig run ch01/04_hello_rtc_client -- --name alice

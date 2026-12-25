@@ -1,4 +1,4 @@
-//! Congestion control over a simulated bottleneck (book ch08 / 8.1).
+//! Congestion control over a simulated bottleneck (TOC ch08 / 8.1).
 //!
 //! A paced sender feeds a 2 Mbit/s link with a 200 ms queue; the capacity
 //! drops to 1 Mbit/s halfway through. Feedback every 100 ms carries a delay

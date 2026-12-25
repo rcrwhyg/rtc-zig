@@ -3,6 +3,9 @@
 > 元数据核对日期：2026-12-25。来源：RFC Editor 官方
 > `rfc-editor.org/rfc/rfcNNNN.json`。
 
+机器可读基线在 [`status.json`](status.json)；每个基线 RFC、当前替代 RFC 和现行
+标准集合都由 [`tools/check_rfc_status.py`](../../tools/check_rfc_status.py) 检查。
+
 本项目是教学型实现，代码当前支持的部分协议基于较早期 RFC。若基线 RFC 已被
 替代，本文同时记录“项目基线”和“现行标准”，避免把兼容实现误解为最新协议。
 
@@ -67,3 +70,29 @@
 3. 更新对应分类表中的实现范围、缺口与迁移目标。
 4. 添加精确字节、截断输入、边界值和独立向量测试。
 5. 同步 `doc/rtc/advanced.md`、`doc/status.md` 与 `doc/roadmap.md`。
+
+## 自动检查
+
+普通 Zig 构建不访问网络。RFC 元数据用独立检查维护：
+
+```sh
+python3 tools/check_rfc_status.py --offline  # schema 与文档覆盖，不联网
+python3 tools/check_rfc_status.py            # 查询 RFC Editor 并核对替代链
+```
+
+联网模式会确认每个 migration 能从项目基线沿 `obsoleted_by` 到达当前 RFC，
+且“现行标准”没有被新的 RFC 替代。GitHub Actions
+`.github/workflows/rfc-status.yml` 每周运行一次，不阻塞普通代码推送。
+
+## 验证层级
+
+项目的证据按强度分开记录，不能互相冒充：
+
+1. **官方向量**：RFC 附录/正文给出的字节或计算结果；
+2. **独立脚本向量**：Python/Node 基于标准库独立生成，脚本随仓库保存；
+3. **精确布局单元测试**：字段偏移、长度、截断、边界、篡改和状态错误；
+4. **真实 loopback**：本机 UDP/TCP 读写，证明 socket 与状态机可运行；
+5. **外部实现互通**：浏览器 WebRTC、C++ harness 或第三方协议栈，作为可选层，
+   不作为默认构建依赖。
+
+单元测试和 loopback 数量不能表述为真实浏览器或跨互联网 NAT/TURN 互通证明。

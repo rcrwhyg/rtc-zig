@@ -1,4 +1,4 @@
-//! Error recovery: NACK retransmission vs XOR FEC (book ch08 / 8.4).
+//! Error recovery: NACK retransmission vs XOR FEC (TOC ch08 / 8.4).
 //!
 //! 1000 packets run through two loss patterns: uniform 5% and bursts of five.
 //! The lesson reports residual loss and overhead for no recovery, a NACK cache

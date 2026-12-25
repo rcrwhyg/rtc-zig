@@ -1,4 +1,4 @@
-//! HelloRTC server lesson (book ch01 / 1.4.3).
+//! HelloRTC server lesson (TOC ch01 / 1.4.3).
 //!
 //! Run:
 //!   rtc-zig run ch01/03_hello_rtc_server -- --port 9000

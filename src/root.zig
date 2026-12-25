@@ -98,6 +98,7 @@ pub const chapters = struct {
 pub const codec = struct {
     pub const deflate = @import("codec/deflate.zig");
     pub const h264 = @import("codec/h264.zig");
+    pub const openh264_binary = @import("codec/openh264_binary.zig");
 };
 
 test {
@@ -160,5 +161,6 @@ test {
     std.testing.refAllDecls(video.yuv420);
     std.testing.refAllDecls(codec.deflate);
     std.testing.refAllDecls(codec.h264);
+    std.testing.refAllDecls(codec.openh264_binary);
     std.testing.refAllDecls(chapters.registry);
 }

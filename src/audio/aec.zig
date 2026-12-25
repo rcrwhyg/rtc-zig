@@ -1,7 +1,9 @@
 //! Acoustic echo cancellation with a normalized LMS adaptive filter.
 //!
-//! Reference: the book's chapter 5 AEC section. The model is deliberately
-//! small and inspectable: one adaptive FIR per channel, sample by sample.
+//! Provenance: toc-topic (4.4.1 AEC) + project-original. NLMS is a
+//! project-selected teaching model, not a claim about the book's algorithm.
+//! The model is deliberately small and inspectable: one adaptive FIR per
+//! channel, sample by sample.
 //!
 //!   echo[n] ~= sum_i w[i] * reference[n - i]
 //!   error[n] = microphone[n] - echo[n]

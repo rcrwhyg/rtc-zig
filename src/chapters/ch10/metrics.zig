@@ -1,4 +1,4 @@
-//! Session metrics for two synthetic sessions (book ch10 / 10.1).
+//! Session metrics for two synthetic sessions (TOC ch10 / 10.1).
 //!
 //! Builds a healthy session and a degraded one, then prints join success,
 //! join-time percentiles, stall ratio, frame delivery and bitrate. The numbers

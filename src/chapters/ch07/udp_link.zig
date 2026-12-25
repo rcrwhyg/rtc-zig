@@ -1,6 +1,6 @@
 //! Real UDP link: STUN binding, RTP media and a receiver report.
 //!
-//! The other chapter 7 lessons build and parse packets in memory. This one
+//! The other TOC ch7 project lessons build and parse packets in memory. This one
 //! sends them through actual loopback datagram sockets, in the same order a
 //! WebRTC peer uses on an established candidate pair:
 //!

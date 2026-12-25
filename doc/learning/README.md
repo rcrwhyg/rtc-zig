@@ -38,9 +38,11 @@ zig build verify
 
 - 阅读：`doc/rtc/audio.md`
 - 源码：`src/audio/`、`src/av/`
-- 课程：`ch04/01_wav_info`、`ch04/02_mix_resample`、`ch04/06_agc_vad`、
-  `ch05/02_aec_ans`
-- 重点：采样格式、帧几何、重采样、AGC/VAD、NLMS AEC、谱减 ANS 和音频主时钟。
+- 课程：`ch04/01_wav_info`、`ch04/02_audio_devices`、`ch04/03_audio_capture`、
+  `ch04/04_agc_vad`、`ch04/05_aec_ans`、`ch05/01_av_sync`、
+  `ch05/02_audio_render`、`ch05/03_mix_resample`
+- 重点：采样格式、帧几何、采集/渲染、重采样、AGC/VAD、项目自选 NLMS AEC、
+  项目自选谱减 ANS 和音频主时钟。
 - 退出标准：能说明各算法的适用边界，并用生成信号复现统计结果。
 
 ## 阶段 4：容器与编解码

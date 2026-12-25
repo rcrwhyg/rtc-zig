@@ -1,4 +1,8 @@
-//! AEC + ANS on a synthetic far-end/near-end signal (book ch05).
+//! AEC + ANS on a synthetic far-end/near-end signal.
+//!
+//! Provenance: toc-topic (4.4.1 AEC and 4.4.3 ANS) + project-original. NLMS
+//! and spectral subtraction are project-selected teaching algorithms; this
+//! lesson does not claim that the book prescribes them.
 //!
 //! The lesson builds a known echo path, feeds it a broadband far-end signal,
 //! and runs two stages:
@@ -11,9 +15,9 @@
 //! double talk and near-end preservation can be observed. The last 0.5 s are
 //! noise-only again, which makes the ANS attenuation measurable.
 //!
-//!   rtc-zig run ch05/02_aec_ans
-//!   rtc-zig run ch05/02_aec_ans -- --seconds 6 --echo-delay 120
-//!   rtc-zig run ch05/02_aec_ans -- --taps 512 --near-end-amp 0.3
+//!   rtc-zig run ch04/05_aec_ans
+//!   rtc-zig run ch04/05_aec_ans -- --seconds 6 --echo-delay 120
+//!   rtc-zig run ch04/05_aec_ans -- --taps 512 --near-end-amp 0.3
 
 const std = @import("std");
 const Context = @import("../context.zig").Context;
@@ -333,7 +337,7 @@ fn writeUsage(writer: *std.Io.Writer) !void {
         \\Run AEC (NLMS) and ANS (spectral subtraction) on a synthetic signal.
         \\
         \\Usage:
-        \\  rtc-zig run ch05/02_aec_ans [options]
+        \\  rtc-zig run ch04/05_aec_ans [options]
         \\
         \\Options:
         \\  --seconds <n>          Duration (default 5)

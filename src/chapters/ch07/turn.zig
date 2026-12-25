@@ -1,4 +1,4 @@
-//! TURN allocation and data flow (book ch07 / 7.3).
+//! TURN allocation and data flow (TOC ch07 / 7.3).
 //!
 //! Runs one allocation against a simulated TURN server: Allocate, Refresh,
 //! CreatePermission, ChannelBind, ChannelData, and the Send/Data indication

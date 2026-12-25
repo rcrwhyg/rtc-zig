@@ -1,8 +1,9 @@
 //! MP4 / ISO base media file box parser and sample table builder.
 //!
-//! Reference: the book's chapter 6 container section. The upstream
+//! Provenance: toc-topic (6.3.2 MP4 file format) + external-spec
+//! (ISO/IEC 14496-12) + project-original. The reference
 //! `Common/File/DMP4File.*` is a placeholder, so this is an independent
-//! implementation driven by ISO/IEC 14496-12.
+//! implementation.
 //!
 //! The parser walks the box tree (`ftyp`, `moov`, `trak`, `mdia`, `minf`,
 //! `stbl`), reads the timing/size/chunk tables and expands them into a flat

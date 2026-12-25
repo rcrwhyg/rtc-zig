@@ -1,6 +1,8 @@
 # 第 6-10 章：编解码、信令、传输、架构与指标
 
-上游仓库没有第 5-10 章的随书工程。本文给出概念地图和 Zig 侧的实验设计，避免“只读不练”。所有实现都应遵守一条原则：**先做可验证的最小闭环，再增加复杂度**。
+外部 `davidapp/rtcbook` 仓库没有第 5-10 章工程。本文只按已核实的书籍目录主题
+组织知识地图，Zig 实验、算法选择、参数和验收方式均为项目原创，不声称复现书籍
+正文方案。所有实现都应遵守一条原则：**先做可验证的最小闭环，再增加复杂度**。
 
 ## 1. 第 6 章 编解码压缩
 
@@ -162,13 +164,13 @@ ICE 候选类型：host、srflx、prflx、relay。优先级与配对检查是重
 
 **TURN**（`rtc/turn.zig`）：复用 STUN 头与属性，实现 Allocate / Refresh / CreatePermission / ChannelBind / Send / Data；ChannelData 头 4 字节、长度不含填充。`ch07/08_turn` 的 Allocate 100 B、响应 72 B（中继 `198.51.100.9:49152`），ChannelData 16 B 载 10 B。
 
-**TURN 中继服务器**（`rtc/turn_server.zig` + `ch07/22_turn_relay`）：状态机不持有 socket，`handle` 返回“回给客户端 / 从哪个 relay socket 发出”的动作。真实 UDP 实测：Allocate 116 B → 84 B（nonce 现在为 24 字符），分配第二个 UDP socket 作为 relay；创建 B 的 permission + channel 0x4001；A→B ChannelData（17 B）、B→A 回到 ChannelData；Send indication 转给 B；C 有 permission 但无 channel，其回包变成 Data indication；无 permission 的 ChannelBind → 403；错误密钥 Refresh → 401；+301 s permission 过期后 ChannelData 被丢；+601 s allocation 过期；Refresh lifetime 0 立即删除。因为 permission 按 **IP** 存储，同机 B/C 共用 `127.0.0.1` 只产生 1 条 permission。
+**TURN 中继服务器**（`rtc/turn_server.zig` + `ch07/22_turn_relay`）：状态机不持有 socket，`handle` 返回“回给客户端 / 从哪个 relay socket 发出”的动作。真实 UDP 实测：Allocate 116 B → 84 B（nonce 现在为 24 字符），分配第二个 UDP socket 作为 relay；创建 B 的 permission + channel 0x4001；A→B ChannelData（17 B）、B→A 回到 ChannelData；Send indication 转给 B；C 有 permission 但无 channel，其回包变成 Data indication；无 permission 的 ChannelBind → 403；错误密钥 Refresh → 401；+301 s permission 过期后 ChannelData 被丢；+601 s allocation 过期；Refresh lifetime 0 立即删除。因为 permission 按 **IP** 存储，同机 B/C 共用 `127.0.0.1` 只产生 1 条 permission。Channel 按 RFC 7983/8656 限制在 `0x4000..0x4FFF`；成功 Allocate 的同一事务重传精确重放原响应，占用的 5-tuple 收到不同 Allocate 事务返回 437，Refresh 才是续期入口。
 
 **TURN 认证、配额与端口预留**（`ch07/26_turn_auth`）：除长期凭据外，服务器现在按 USERNAME 查表取每个用户的密钥，nonce 是 24 个 hex 字符的**无状态令牌**（8 位时间戳 + 16 位截断 HMAC），过期返回 438 并附新 nonce（默认 10 分钟）；非 Allocate 请求若 5-tuple 已属于另一个用户返回 **441**；超过 `User.max_allocations` 返回 **486**；不支持的 REQUESTED-TRANSPORT 返回 **442**；未认证返回 **401**（带 REALM + NONCE，无 MI）。`EVEN-PORT` 的 R 位置 1 时，运行时提供主端口 N（偶数）与已绑定的 N+1，服务器回 **RESERVATION-TOKEN**（8 B，由服务器密钥 HMAC 生成）；另一个客户端带该 token 申请分配即得到 N+1，预留默认保留 300 s。
 
 **TURN over TCP**（`rtc/turn_server.zig` + `ch07/27_turn_tcp`，RFC 6062）：控制连接是 TCP，Allocate 带 `REQUESTED-TRANSPORT=6`；`Connect` 只记录 pending 连接并返回 `connection_id`，真正的 TCP 连接由运行时打开，再用 `connectResult(id, ok)` 生成 **CONNECTION-ID** 成功响应或 **447**。客户端在**另一条** TCP 连接上发 `ConnectionBind`，服务器校验 id 仍 pending、用户名与 allocation 一致、且源 5-tuple 不同于控制连接（否则 400），绑定成功后两端原始字节直接互转；pending 连接 30 s 内未绑定则回收。重复 Connect 返回 **446**。STUN over TCP 用头部自带的长度字段分帧（无 RFC 4571 前缀），与 ICE-TCP 的 16 位前缀不同。
 
-**边界**：TURN 控制连接未用 TLS，入站 peer 连接只在状态机（`incomingPeer`）中提供、课程未铺进站运行；非长期凭据机制、SASLprep 与事务重传缓存也未做。ICE 尚未做 TURN 候选的自动收集与常驻事件循环（检查仍由课程脚本驱动）。SCTP 的 AUTH 密钥管理 chunk（HMAC ID 0）未处理，假设密钥由外部预共享；PMTU 用二分探测而非真实 ICMP 反馈。这些都在 `doc/status.md` 的已知问题表中。
+**边界**：TURN 控制连接未用 TLS，入站 peer 连接只在状态机（`incomingPeer`）中提供、课程未铺进站运行；非长期凭据机制、SASLprep 与非 Allocate 通用事务缓存也未做。ICE 尚未做 TURN 候选的自动收集与常驻事件循环（检查仍由课程脚本驱动）。SCTP 的 AUTH 密钥管理 chunk（HMAC ID 0）未处理，假设密钥由外部预共享；PMTU 用二分探测而非真实 ICMP 反馈。这些都在 `doc/status.md` 的已知问题表中。
 
 ### 2.4 RTP/RTCP/SCTP
 
@@ -405,8 +407,9 @@ TLS 1.2 的 ECDHE_ECDSA 握手里，服务端在 Certificate 之后发 ServerKey
 `dtls.zig` 提供 `buildSignedServerKeyExchange`、`parseServerKeyExchange`、`verifyServerKeyExchange`；签名用 Zig 的 `EcdsaP256Sha256`，按 TLS 要求 DER 编码。实测：SKE body **110 B**（params 36 + 算法 4 + DER 签名 70），正确签名返回 `yes`；换 client_random、改 ECDHE 公钥、换签名密钥三种篡改全部返回 `no`。
 
 本节最初以调用方提供证书公钥为边界；证书链、信任库、有效期与扩展检查随后在
-2.14 与 `ch07/19_dtls_chain` 中补齐。仍未实现的是 nameConstraints、OCSP 和
-间接/delta CRL。
+2.14 与 `ch07/19_dtls_chain` 中补齐。X.509 已支持 IPv4/IPv6 SAN、
+dNS/URI/iPAddress `nameConstraints` 以及 basic OCSP 响应、CertID 匹配、状态和
+签发者签名验证；仍未实现的是 OCSP 委托 responder/EKU/Nonce/HTTP 和间接/delta CRL。
 
 ### 2.11 X.509 证书与 Certificate 消息（`ch07/16_dtls_cert`）
 
@@ -420,8 +423,8 @@ TLS 1.2 的 ECDHE_ECDSA 握手里，服务端在 Certificate 之后发 ServerKey
 
 实测：证书 **277 B**，Certificate body **283 B**；自签名验证 `yes`；用证书中提取的公钥验证 `ch07/15` 的 ServerKeyExchange → `yes`；换证书公钥或修改 TBS → `no`。生成的 DER 可直接被 OpenSSL 解析（`openssl x509 -inform DER -text` 显示 v3、`CN=rtc-zig`、`prime256v1`、`ecdsa-with-SHA256`）。
 
-证书链与常用扩展在 2.14 中继续扩展；其他曲线、签名算法和 nameConstraints
-仍未实现。
+证书链与常用扩展在 2.14 中继续扩展；其他曲线、签名算法、
+directoryName constraints 和 OCSP responder 委托授权仍未实现。
 
 ### 2.12 CertificateVerify（`ch07/17_dtls_verify`）
 
@@ -501,9 +504,11 @@ DTLS-SRTP（RFC 5764）本身不使用 MKI：双方各有一把导出密钥，�
 
 - **解析**：issuer CN、serial、`Validity`（`UTCTime`/`GeneralizedTime` → Unix 秒）、`basicConstraints`（`cA` + `pathLenConstraint`）、`keyUsage` 位图与 `subjectAltName`；
 - **验证**：`verifySignedBy`、`validateChain(chain, roots, now)`、`validateChainWithCrl(chain, roots, now, crl)`；
-- **名字**：`matchesHost(host)` 支持 dNSName、单层通配 `*.example.com` 与 IPv4 `iPAddress`；
+- **名字**：`matchesHost(host)` 支持 dNSName、单层通配 `*.example.com`、IPv4 和 IPv6 `iPAddress`；
+- **名称约束**：`nameConstraints` 支持 permitted/excluded 的 dNSName、URI host、IPv4 和 IPv6 CIDR；
 - **吊销**：`parseCrl` / `buildCrl`，ECDSA-SHA256 签名、序列号匹配、时效检查；
-- **生成**：`buildSignedP256` 可指定 issuer/subject、`is_ca`、`path_len`、`key_usage`、`dns_names`。
+- **OCSP**：`parseOcspResponse` / `buildBasicOcspResponse`，CertID 的 SHA-1/SHA-256、good/revoked/unknown、`thisUpdate`/`nextUpdate`，用签发者公钥验证 `ResponseData` 签名；
+- **生成**：`buildSignedP256` 可指定 issuer/subject、`is_ca`、`path_len`、`key_usage`、typed SAN、nameConstraints。
 
 时间解析用 Howard Hinnant 的 `days_from_civil`，避免时区/闰年分支错误。
 
@@ -520,11 +525,19 @@ openssl crl -inform DER -in chain-revoked.der -noout -text | head
 #   Issuer: CN=rtc-zig root, Serial Number: 02, Revocation Date: ...
 openssl verify -CAfile chain-root.pem -attime 1748736000 chain-leaf.pem  # OK
 openssl verify -CAfile chain-root.pem -attime 1800000000 chain-leaf.pem  # expired
+openssl ocsp -respin chain-ocsp-good.der -issuer chain-root.pem -cert chain-leaf.pem -VAfile chain-root.pem -no_nonce
+#   Response verify OK; Cert Status: good
+openssl ocsp -respin chain-ocsp-revoked.der -issuer chain-root.pem -cert chain-leaf.pem -VAfile chain-root.pem -no_nonce
+#   Response verify OK; Cert Status: revoked, Revocation Time: May 20 00:00:00 2025 GMT
 ```
 
 与课程在同一时刻的结论一致。
 
-**实现边界**：名字链按 CN 比较（不是完整 DER Name）；SAN 不匹配 IPv6 字面量；不检查名称约束（nameConstraints）与 OCSP；CRL 只支持直接签发者、不处理间接 CRL 与 delta CRL；中间 CA 可以任意层级，但每层都必须是 P-256/ECDSA-SHA256。
+**实现边界**：名字链按 CN 比较（不是完整 DER Name）；SAN 与 nameConstraints
+支持 DNS、IPv4/IPv6 和 URI host，但不支持 directoryName constraints；OCSP 只支持
+直接由签发者签名的 basic response，不处理委托 responder EKU、响应内证书链、
+RFC 9654 Nonce 或 HTTP 传输；CRL 只支持直接签发者、不处理间接 CRL 与 delta CRL；
+中间 CA 可以任意层级，但每层都必须是 P-256/ECDSA-SHA256。
 
 ### 2.15 非零 key_derivation_rate（`ch07/20_srtp_kdr`）
 
@@ -733,7 +746,7 @@ c2 --/
 6. SCTP：I-DATA（RFC 8260）未做；流复位/add-streams 已实现（`ch07/30_sctp_reconfig`），AUTH 与 PMTU 见 `ch07/28`、`ch07/29`。
 7. ✅ 已实现 SRTCP（E 标志、31 位索引、10 B tag）与 label 0x03/0x04/0x05；验证见 `ch07/13_srtcp`。
 8. ✅ AES-256-GCM 与两种档的 MKI 已实现（`ch07/14_srtp_gcm`、`ch07/18_srtp_mki`），非零 KDR 也已完成（`ch07/20_srtp_kdr`）。可继续做：把 `KeySchedule` 接入 `Context`，让 `protect` 自动按 index 取密钥；再给 AEAD 档缓存派生结果。
-9. ✅ 已实现证书链验证（信任库 + 有效期 + basicConstraints + pathLen + keyUsage + 名字链 + 签名 + CRL），见 `ch07/19_dtls_chain`。可继续做：名称约束（nameConstraints）、OCSP、间接/ delta CRL，并用一条中间 CA 签发的叶证书走三层链。
+9. ✅ 已实现证书链验证（信任库 + 有效期 + basicConstraints + pathLen + keyUsage + 名字链 + 签名 + CRL）、IPv4/IPv6 SAN、dNS/URI/iPAddress nameConstraints 和 basic OCSP，见 `ch07/19_dtls_chain`。可继续做：OCSP 委托 responder/EKU/Nonce/HTTP、间接/delta CRL。
 
 ### 8.3 第 8-10 章 传输控制与架构
 

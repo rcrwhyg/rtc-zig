@@ -1,4 +1,5 @@
-//! AVI playback: decode -> bounded queue -> paced consumer (book ch03 / 3.4).
+//! AVI playback: decode -> bounded queue -> paced consumer (project extension
+//! following the TOC ch3 / 3.4.2 container topic).
 //!
 //! `ch03/05_avi_decode` decodes frames. This lesson connects the decoder to a
 //! render queue, which is what an actual player does: a producer thread
@@ -173,8 +174,9 @@ pub fn run(ctx: Context) !void {
 
     var decoder = openDecoder(ctx, args.value(argv, "--dll")) catch |err| {
         try ctx.stdout.print("cannot start the H.264 decoder: {s}\n", .{@errorName(err)});
-        if (err == error.OpenH264Unavailable) {
+        if (err == error.OpenH264Unavailable or err == error.OpenH264HashMismatch) {
             try ctx.stdout.print("try --dll {s}\n", .{h264.vendored_dll});
+            try ctx.stdout.print("trusted SHA-256: {s}\n", .{h264.trusted_sha256});
             try ctx.stdout.print("loader: {s}\n", .{h264.Decoder.lastError()});
         }
         return;
@@ -311,18 +313,9 @@ fn optionalU32(argv: []const []const u8, name: []const u8) !?u32 {
 
 fn openDecoder(ctx: Context, explicit_path: ?[]const u8) !h264.Decoder {
     if (explicit_path) |path| {
-        return h264.Decoder.init(ctx.gpa, path);
+        return h264.Decoder.init(ctx.gpa, ctx.io, path);
     }
-
-    const candidates = [_][]const u8{ h264.bare_dll, h264.vendored_dll };
-    for (candidates) |candidate| {
-        const decoder = h264.Decoder.init(ctx.gpa, candidate) catch |err| {
-            if (err == error.OpenH264Unavailable) continue;
-            return err;
-        };
-        return decoder;
-    }
-    return error.OpenH264Unavailable;
+    return h264.Decoder.init(ctx.gpa, ctx.io, h264.vendored_dll);
 }
 
 fn writeUsage(writer: *std.Io.Writer) !void {
@@ -343,7 +336,7 @@ fn writeUsage(writer: *std.Io.Writer) !void {
         \\  --policy <p>        oldest or newest (default oldest)
         \\  --out <path>        Save one rendered frame as PPM
         \\  --save-at <n>       Which rendered frame to save (default 1)
-        \\  --dll <path>        OpenH264 DLL
+        \\  --dll <path>        Verified OpenH264 2.0.0 x64 DLL
         \\
     );
 }

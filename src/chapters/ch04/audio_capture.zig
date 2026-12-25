@@ -1,11 +1,14 @@
-//! Record from the default (or chosen) capture device (book ch04 / 4.4).
+//! Record from the default (or chosen) capture device.
+//!
+//! Provenance: toc-topic (4.3 platform audio capture) + project-original
+//! WASAPI implementation. The upstream ch04 samples only enumerate devices.
 //!
 //! WASAPI shared mode gives float32 at the system mix rate. The callback only
 //! appends to a buffer; after stopping we write one WAV and report peak/RMS,
 //! block count and the device timestamp span. No resampling is done here.
 //!
-//!   rtc-zig run ch04/04_audio_capture -- --seconds 3 --out capture.wav
-//!   rtc-zig run ch04/04_audio_capture -- --device 1 --seconds 2
+//!   rtc-zig run ch04/03_audio_capture -- --seconds 3 --out capture.wav
+//!   rtc-zig run ch04/03_audio_capture -- --device 1 --seconds 2
 
 const std = @import("std");
 const Context = @import("../context.zig").Context;
@@ -181,7 +184,7 @@ fn writeUsage(writer: *std.Io.Writer) !void {
         \\Record from a capture device to a float32 WAV.
         \\
         \\Usage:
-        \\  rtc-zig run ch04/04_audio_capture [options]
+        \\  rtc-zig run ch04/03_audio_capture [options]
         \\
         \\Options:
         \\  --device <index>  Capture device index (default: system default)

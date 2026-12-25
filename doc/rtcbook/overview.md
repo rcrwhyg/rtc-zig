@@ -14,7 +14,7 @@
 | 随书源码 | <https://github.com/davidapp/rtcbook>（MIT） |
 | 书籍正文许可 | 未随源码仓库开放；本仓库不包含正文、插图或版式 |
 
-作者背景（书籍简介）：上海交通大学计算机硕士，曾在腾讯工作十余年，2020 年加入字节跳动参与实时音视频团队管理，2023 年加入月之暗面。
+出版页作者简介属于外部元数据，未作为任何课程实现或算法结论的依据。
 
 ## 全书目录
 
@@ -249,19 +249,24 @@ Test/        Base and Net test drivers
 
 ## 覆盖范围分析
 
-上游仓库只包含 **第 1-4 章** 的可运行示例；第 5-10 章在书中以概念、格式和算法为主，没有随书工程。这对 Zig 移植有两个直接影响：
+上游仓库只包含 **第 1-4 章** 的工程，而且第 4 章两个工程只枚举音频设备；第 5-10
+章没有随书工程。仅凭当前可核验材料不能判断书籍正文的具体写法，因此项目只把目录
+标题作为学习主题，不把自选算法或课程设计归给书籍正文。这对 Zig 项目有两个直接影响：
 
-1. 第 1-4 章可以对行为做逐项对照（端口、协议、像素格式、时间戳、文件格式）。
-2. 第 5-10 章需要自行设计可运行的实验。本移植的最终状态：
-   - 第 5 章：A/V 同步、AEC（NLMS）、ANS（谱减法）、AGC/VAD 均有合成实验。
+1. 上游有源码的部分可以对可观察行为做对照（端口、协议、像素格式、时间戳、文件格式）。
+2. 没有上游工程的章节需要自行设计可运行的实验。项目当前自选实现状态：
+   - 第 4 章：项目原创 WAV、音频设备/采集、AGC/VAD，以及 AEC（项目自选 NLMS）
+     和 ANS（项目自选谱减法）合成实验。
+   - 第 5 章：项目原创音频渲染、混音/重采样和 A/V 同步实验。
    - 第 6 章：Deflate（`std.compress.flate`）、baseline JPEG、MP4 样本表、H.264（运行时 OpenH264）；Opus/MP3 未做。
-   - 第 7 章：SDP、STUN、ICE、TURN、DTLS/X.509、SRTP/SRTCP、RTP/RTCP、反馈与 SCTP/DataChannel 均有可运行课程；包含真实 UDP/TCP loopback、ICE restart/TCP、TURN 认证与 TCP allocation、SCTP AUTH/多路径/重配置、证书链与 SRTP 官方向量。TURN TLS/完整入站 peer 运行时、SCTP I-DATA、X.509 nameConstraints/OCSP 仍未做。
+   - 第 7 章：SDP、STUN、ICE、TURN、DTLS/X.509、SRTP/SRTCP、RTP/RTCP、反馈与 SCTP/DataChannel 均有可运行课程；包含真实 UDP/TCP loopback、ICE restart/TCP、TURN 认证与 TCP allocation、SCTP AUTH/多路径/重配置、证书链、IPv4/IPv6 SAN、dNS/URI/iPAddress nameConstraints、basic OCSP 与 SRTP 官方向量。TURN TLS/完整入站 peer 运行时、SCTP I-DATA、X.509 间接/delta CRL 与 OCSP 委托 responder/Nonce/HTTP 仍未做。
    - 第 8 章：延迟+丢包拥塞控制、Pacer、抖动缓存、NACK/FEC，均用可注入的模拟链路验证；BBR/NetEQ 细节未做。
    - 第 9-10 章：流水线背压、Mesh/SFU/MCU 成本、真实 3 客户端 UDP 回环、会话指标、PSNR/SSIM；VMAF/PESQ 通过课程输出素材交给外部工具验收，不内嵌重实现。
 
 ## 与 Zig 0.17 的关系
 
-书中 C++ 示例使用 `std::thread`、`std::mutex`、BSD Socket、平台采集/渲染 API。Zig 0.17 的对应关系不是一一对应：
+外部 `davidapp/rtcbook` C++ 示例使用 `std::thread`、`std::mutex`、BSD Socket、
+平台采集/渲染 API。Zig 0.17 的对应关系不是一一对应：
 
 - 线程、互斥量、队列、网络、文件、时间都围绕 `std.Io` 重新组织。
 - `std.net` 已移除，网络在 `std.Io.net`。

@@ -2,10 +2,11 @@
 
 ## Mission
 
-`rtc-zig` 用 Zig 重写《RTC程序设计：实时音视频权威指南》相关课程。
-随书 C++ 源码位于外部仓库
-<https://github.com/davidapp/rtcbook>，是行为参考但绝不内置到本仓库。
-`doc/` 是项目知识库，代码应保持 idiomatic Zig，而不是逐行翻译 C++。
+`rtc-zig` 是围绕《RTC程序设计：实时音视频权威指南》目录主题开展的 Zig
+RTC 学习项目。外部仓库 <https://github.com/davidapp/rtcbook> 只有第 1-4 章的
+随书工程，是可审计的行为参考但绝不内置到本仓库。第 5-10 章及所有未明确来自
+外部源码的模块都属于项目原创教学实现，不冒充书籍实现。`doc/` 是项目知识库，
+代码应保持 idiomatic Zig，而不是逐行翻译 C++。
 
 书中的随书源码使用 MIT 许可证；书籍正文、插图和版式并未随该许可证授权。
 不要复制书籍原文、图表或大段 C++ 内容，只写自己的摘要、引用与实现。
@@ -18,7 +19,7 @@
   旧版 `std.net`、`std.Thread.Mutex` 或托管式 `ArrayList` 写法。
 - 无第三方 Zig 依赖，任何构建步骤都不得依赖网络。
 - Windows 有 Media Foundation、WASAPI 与运行时 OpenH264 后端。macOS 已验证
-  纯 Zig 模块和全部 392 个单元测试；Linux/Windows 原生测试和 Android/iOS
+  纯 Zig 模块和全部 400 个单元测试；Linux/Windows 原生测试和 Android/iOS
   编译检查由 GitHub Actions 覆盖。移动端当前是纯 Zig 核心编译验证，不是原生
   采集/渲染运行时。
 - 参考源码统一通过 <https://github.com/davidapp/rtcbook> 获取，不复制进本项目；
@@ -35,6 +36,7 @@
 | AI 协作与上下文组织 | `doc/ai/collaboration.md` |
 | Zig / 构建 / std.Io | 全局 `zig-0-17`（若可用）、`doc/zig/0.17-notes.md` |
 | C++ 模块移植 | 全局 `rtc-media-zig-porting`（若可用）、`doc/rtcbook/external-reference.md`、`doc/rtcbook/chapter-map.md`、`doc/rtcbook/reference-defects.md` |
+| 书籍主题与原创设计 | `doc/rtcbook/evidence-policy.md`、`doc/rtcbook/overview.md`、`doc/rtcbook/chapter-map.md` |
 | 新增或修改课程 | `.agents/skills/rtc-chapter/SKILL.md`、`doc/rtcbook/chapter-map.md` |
 | 协议、线格式或 RFC | 全局 `rtc-protocol-engineering`（若可用）、`doc/rfc/README.md` |
 | 学习路径与知识地图 | `doc/learning/README.md` |
@@ -110,6 +112,13 @@ zig build -Dtarget=x86_64-windows
 - `doc/` 使用中文，保留英文标识符、RFC 名和 API 名。
 - 对 C++ 行为的陈述必须给出来源路径；未验证内容标记为 **planned** 或
   **inferred**。
+- 只有法律允许核对的具体书页/正文或目录条目才能作为书籍依据。目录只能证明
+  主题位置，不能证明书中使用了某个算法或参数；没有正文依据时统一写“目录主题
+  派生/项目原创”，禁止写“书中实现/按书中方案/原书算法”。
+- 新增任何“书中说/书中使用”表述前，先在 `doc/rtcbook/evidence-policy.md`
+  登记 `book-text` 证据；无法登记的内容删除或改为 `project-original`。
+- 代码注释引用书籍主题时使用 `Provenance:` 标明 `toc-topic`、
+  `reference-source`、`external-spec` 或 `project-original` 的组合。
 - 新增协议、完成阶段或改变平台支持范围时，同步更新：
   `doc/status.md`、`doc/roadmap.md`、`doc/rtcbook/chapter-map.md` 和
   `doc/rfc/` 中相关条目。

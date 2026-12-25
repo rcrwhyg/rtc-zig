@@ -1,4 +1,5 @@
-//! Decode the AVI sample with OpenH264 (book ch03 / 3.4 follow-up).
+//! Decode the AVI sample with OpenH264 (TOC 3.4.2 follow-up + project
+//! extension; H.264 is the TOC ch6 video-codec topic).
 //!
 //! `ch03/04_avi_player` stops at the container and the Annex-B boundaries.
 //! This lesson takes the next step: hand each access unit to the vendored
@@ -70,8 +71,9 @@ pub fn run(ctx: Context) !void {
 
     var decoder = openDecoder(ctx, args.value(argv, "--dll")) catch |err| {
         try ctx.stdout.print("cannot start the H.264 decoder: {s}\n", .{@errorName(err)});
-        if (err == error.OpenH264Unavailable) {
+        if (err == error.OpenH264Unavailable or err == error.OpenH264HashMismatch) {
             try ctx.stdout.print("try --dll {s}\n", .{h264.vendored_dll});
+            try ctx.stdout.print("trusted SHA-256: {s}\n", .{h264.trusted_sha256});
             try ctx.stdout.print("loader: {s}\n", .{h264.Decoder.lastError()});
         }
         return;
@@ -187,22 +189,9 @@ fn saveIfNeeded(
 
 fn openDecoder(ctx: Context, explicit_path: ?[]const u8) !h264.Decoder {
     if (explicit_path) |path| {
-        return h264.Decoder.init(ctx.gpa, path);
+        return h264.Decoder.init(ctx.gpa, ctx.io, path);
     }
-
-    const candidates = [_][]const u8{ h264.bare_dll, h264.vendored_dll };
-    var last_error: anyerror = error.OpenH264Unavailable;
-    for (candidates) |candidate| {
-        const decoder = h264.Decoder.init(ctx.gpa, candidate) catch |err| {
-            if (err == error.OpenH264Unavailable) {
-                last_error = err;
-                continue;
-            }
-            return err;
-        };
-        return decoder;
-    }
-    return last_error;
+    return h264.Decoder.init(ctx.gpa, ctx.io, h264.vendored_dll);
 }
 
 fn printFrame(writer: *std.Io.Writer, index: ?usize, input_bytes: usize, frame: *const Frame) !void {
@@ -251,10 +240,10 @@ fn writeUsage(writer: *std.Io.Writer) !void {
         \\  --count <n>      How many frames (default 1)
         \\  --ppm <path>     Save the first decoded frame as PPM
         \\  --raw <path>     Save the first decoded frame as raw I420
-        \\  --dll <path>     OpenH264 DLL (default: next to the exe, then third_party/win64)
+        \\  --dll <path>     Verified OpenH264 2.0.0 x64 DLL
         \\
-        \\The DLL is loaded at run time, so the rest of the CLI still works
-        \\without it. The upstream 32-bit DLL cannot be loaded by this x64 binary.
+        \\The default is third_party/openh264/win64/openh264-4.dll. The loader
+        \\requires an explicit canonical path and verifies the pinned SHA-256.
         \\
     );
 }

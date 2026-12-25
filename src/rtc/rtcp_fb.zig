@@ -13,7 +13,7 @@
 //!
 //! RFC 8888 (CCFB, RTPFB 11) is the standard-track alternative to the
 //! transport-wide draft. It is not implemented: WebRTC deploys the draft and
-//! chapter 8 needs a single, testable feedback format.
+//! the ch8 lesson group needs a single, testable feedback format.
 //!
 //! All lengths are in bytes. Casting is explicit where the wire field is
 //! narrower than the Zig type.
@@ -449,7 +449,7 @@ pub fn buildTwcc(gpa: std.mem.Allocator, input: TwccInput) Error![]u8 {
                 delta_bytes += 2;
                 consumed += 1;
             },
-            else => unreachable,
+            else => return error.InvalidFeedback,
         }
     }
 
@@ -484,7 +484,7 @@ pub fn buildTwcc(gpa: std.mem.Allocator, input: TwccInput) Error![]u8 {
                 offset += 2;
                 consumed += 1;
             },
-            else => unreachable,
+            else => return error.InvalidFeedback,
         }
     }
 
@@ -798,6 +798,41 @@ test "TWCC uses status vectors for short mixed windows" {
     try std.testing.expectEqualSlices(u8, &statuses, twcc.statuses);
     const expected = [_]i32{ 0, 4, 0, 4, 0, 4, 0, 4, 0, 4, 0, 4, 0, 4 };
     try std.testing.expectEqualSlices(i32, &expected, twcc.deltas);
+}
+
+test "TWCC rejects invalid status symbols and delta counts" {
+    const gpa = std.testing.allocator;
+    const invalid_status = [_]u8{3};
+    const one_delta = [_]i32{1};
+    try std.testing.expectError(error.InvalidFeedback, buildTwcc(gpa, .{
+        .sender_ssrc = 1,
+        .base_sequence = 0,
+        .reference_time = 0,
+        .feedback_packet_count = 0,
+        .statuses = &invalid_status,
+        .deltas = &one_delta,
+    }));
+
+    const received = [_]u8{ twcc_status.not_received, twcc_status.small_delta };
+    const two_received = [_]u8{ twcc_status.small_delta, twcc_status.small_delta };
+    try std.testing.expectError(error.InvalidLength, buildTwcc(gpa, .{
+        .sender_ssrc = 1,
+        .base_sequence = 0,
+        .reference_time = 0,
+        .feedback_packet_count = 0,
+        .statuses = &two_received,
+        .deltas = &one_delta,
+    }));
+
+    const too_many_deltas = [_]i32{ 1, 2 };
+    try std.testing.expectError(error.InvalidLength, buildTwcc(gpa, .{
+        .sender_ssrc = 1,
+        .base_sequence = 0,
+        .reference_time = 0,
+        .feedback_packet_count = 0,
+        .statuses = &received,
+        .deltas = &too_many_deltas,
+    }));
 }
 
 test "TWCC mixes run-length and two-bit vector chunks" {

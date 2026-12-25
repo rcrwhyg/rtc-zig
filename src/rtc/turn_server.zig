@@ -15,10 +15,12 @@
 //!   - TCP allocations: Connect, ConnectionBind, CONNECTION-ID, ConnectionAttempt
 //!     indications, duplicate detection (446) and connect failure (447).
 //!
-//! Not implemented: the client-side cache of transaction IDs (a retransmitted
-//! Allocate is treated as a refresh), TLS on the control connection, and
-//! incoming peer connections in the lesson runtime (the state machine does
-//! expose `incomingPeer`).
+//! Successful Allocate responses are cached with their creating transaction
+//! ID so UDP retransmissions replay the original response; a different
+//! Allocate transaction on the same 5-tuple is rejected with 437. Not
+//! implemented: a general transaction cache for non-Allocate requests, TLS on
+//! the control connection, and incoming peer connections in the lesson runtime
+//! (the state machine does expose `incomingPeer`).
 
 const std = @import("std");
 const stun = @import("stun.zig");
@@ -69,6 +71,8 @@ pub const Allocation = struct {
     relay: stun.SocketAddress,
     expires_ns: i64,
     lifetime_s: u32,
+    creation_transaction_id: [12]u8,
+    creation_response: ?[]u8 = null,
     /// Borrowed from `Options.users`: the same username must own every
     /// non-Allocate request on this 5-tuple (RFC 5766 section 4, 441).
     username: []const u8,
@@ -78,6 +82,7 @@ pub const Allocation = struct {
     channels: std.ArrayList(ChannelBinding),
 
     fn deinit(self: *Allocation, gpa: std.mem.Allocator) void {
+        if (self.creation_response) |response| gpa.free(response);
         self.permissions.deinit(gpa);
         self.channels.deinit(gpa);
     }
@@ -583,6 +588,20 @@ pub const Server = struct {
         authenticated: Authenticated,
     ) Error!Reply {
         const auth = authenticated.auth;
+
+        if (self.allocationIndex(from)) |index| {
+            const allocation = &self.allocations.items[index];
+            if (!std.mem.eql(u8, allocation.username, auth.username)) {
+                return self.errorReply(message, 441, "Wrong Credentials", auth);
+            }
+            if (std.mem.eql(u8, &allocation.creation_transaction_id, &message.transaction_id)) {
+                const original = allocation.creation_response orelse
+                    return self.errorReply(message, 437, "Allocation Mismatch", auth);
+                return .{ .response = try self.gpa.dupe(u8, original) };
+            }
+            return self.errorReply(message, 437, "Allocation Mismatch", auth);
+        }
+
         const lifetime = self.requestedLifetime(message);
 
         const transport = switch (self.requestedTransport(message)) {
@@ -612,23 +631,6 @@ pub const Server = struct {
             return self.errorReply(message, 400, "Bad Request", auth);
         }
 
-        if (self.allocationIndex(from)) |index| {
-            const allocation = &self.allocations.items[index];
-            if (!std.mem.eql(u8, allocation.username, auth.username)) {
-                return self.errorReply(message, 441, "Wrong Credentials", auth);
-            }
-            // A repeated Allocate is treated as a refresh (see the module
-            // comment); changing the transport would be a 437 in a strict
-            // implementation, so it is rejected here as well.
-            if (allocation.transport != transport) {
-                return self.errorReply(message, 437, "Allocation Mismatch", auth);
-            }
-            allocation.lifetime_s = lifetime;
-            allocation.expires_ns = now_ns + @as(i64, lifetime) * std.time.ns_per_s;
-            allocation.relay = offer.primary;
-            return .{ .response = try self.allocateResponse(message, allocation, now_ns, null) };
-        }
-
         if (!self.withinQuota(auth.username)) {
             self.quota_rejections += 1;
             return self.errorReply(message, 486, "Allocation Quota Reached", auth);
@@ -636,6 +638,10 @@ pub const Server = struct {
 
         var relay = offer.primary;
         var granted_token: ?[8]u8 = null;
+        var appended_reservation = false;
+        errdefer {
+            if (appended_reservation) _ = self.reservations.pop();
+        }
         if (reservation_token) |wanted| {
             const reserved = self.takeReservation(wanted, now_ns) orelse {
                 return self.errorReply(message, 508, "Insufficient Capacity", auth);
@@ -658,29 +664,30 @@ pub const Server = struct {
                     .address = reserved,
                     .expires_ns = now_ns + reservation_lifetime_ns,
                 });
+                appended_reservation = true;
             }
         }
 
-        const allocation = Allocation{
+        var allocation = Allocation{
             .client = from,
             .relay = relay,
             .expires_ns = now_ns + @as(i64, lifetime) * std.time.ns_per_s,
             .lifetime_s = lifetime,
+            .creation_transaction_id = message.transaction_id,
             .username = auth.username,
             .key = auth.key,
             .transport = transport,
             .permissions = .empty,
             .channels = .empty,
         };
+        const response = try self.allocateResponse(message, &allocation, now_ns, granted_token);
+        errdefer self.gpa.free(response);
+        const cached_response = try self.gpa.dupe(u8, response);
+        allocation.creation_response = cached_response;
+
         try self.allocations.append(self.gpa, allocation);
         self.relay_requests += 1;
-
-        return .{ .response = try self.allocateResponse(
-            message,
-            &self.allocations.items[self.allocations.items.len - 1],
-            now_ns,
-            granted_token,
-        ) };
+        return .{ .response = response };
     }
 
     fn allocateResponse(
@@ -1208,7 +1215,7 @@ fn testAuth(server: *Server, username: []const u8, password: []const u8, now_ns:
     return turn.authForKey(username, test_realm, nonce.slice(), password);
 }
 
-test "allocate returns the relay address and refreshes in place" {
+test "allocate replays its transaction and rejects a new one with 437" {
     const gpa = std.testing.allocator;
     var server = testServer(gpa);
     defer server.deinit();
@@ -1225,6 +1232,8 @@ test "allocate returns the relay address and refreshes in place" {
     var reply = try server.handle(request, client, 0, .{ .primary = relay });
     defer reply.deinit(gpa);
     const response = reply.response orelse return error.TestUnexpectedResult;
+    const original_response = try gpa.dupe(u8, response);
+    defer gpa.free(original_response);
 
     const allocation = try turn.parseAllocateResponse(gpa, response, auth.key[0..]);
     try std.testing.expectEqual(@as(u16, 50000), allocation.relayed.port);
@@ -1232,9 +1241,23 @@ test "allocate returns the relay address and refreshes in place" {
     try std.testing.expectEqual(@as(usize, 1), server.allocations.items.len);
     try std.testing.expectEqual(@as(usize, 1), server.relay_requests);
 
-    // A second Allocate from the same client refreshes instead of adding.
-    var second_reply = try server.handle(request, client, 1_000_000_000, .{ .primary = relay });
-    defer second_reply.deinit(gpa);
+    // Retransmitting the same transaction replays the original success bytes
+    // and does not renew or replace the allocation.
+    const replay = try server.handle(request, client, 1_000_000_000, .{ .primary = ipv4(.{ 127, 0, 0, 1 }, 50002) });
+    defer gpa.free(replay.response.?);
+    try std.testing.expectEqualSlices(u8, original_response, replay.response.?);
+    try std.testing.expectEqual(@as(usize, 1), server.allocations.items.len);
+    try std.testing.expectEqual(@as(usize, 1), server.relay_requests);
+    try std.testing.expectEqual(@as(u16, 50000), server.allocations.items[0].relay.port);
+
+    // A new Allocate transaction on the occupied 5-tuple is an Allocation
+    // Mismatch, not an implicit Refresh.
+    const new_transaction = try turn.buildAllocateRequest(gpa, @splat(8), auth);
+    defer gpa.free(new_transaction);
+    var mismatch = try server.handle(new_transaction, client, 2_000_000_000, .{ .primary = relay });
+    defer mismatch.deinit(gpa);
+    const mismatch_error = try turn.parseErrorCode(gpa, mismatch.response.?);
+    try std.testing.expectEqual(@as(u16, 437), mismatch_error.code);
     try std.testing.expectEqual(@as(usize, 1), server.allocations.items.len);
     try std.testing.expectEqual(@as(usize, 1), server.relay_requests);
 }

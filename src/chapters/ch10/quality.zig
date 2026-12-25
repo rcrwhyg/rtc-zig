@@ -1,4 +1,4 @@
-//! PSNR and SSIM on synthetic images (book ch10 / 10.2).
+//! PSNR and SSIM on synthetic images (TOC ch10 / 10.2).
 //!
 //! A 64x64 grayscale image is distorted in four ways: additive noise, a
 //! one-pixel shift, a 3x3 box blur and a 50% darkening. The lesson prints PSNR

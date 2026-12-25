@@ -1,7 +1,8 @@
 //! SDP parsing, serialization and Offer/Answer negotiation.
 //!
-//! Reference: the book's chapter 7 SDP section. The model covers the fields an
-//! RTC offer/answer actually uses: origin, connection, timing, session/media
+//! Provenance: toc-topic (7.2.1 SDP format) + external-spec (RFC 4566) +
+//! project-original. The model covers the fields an RTC offer/answer actually
+//! uses: origin, connection, timing, session/media
 //! attributes, `m=` lines, `rtpmap` and `fmtp`. Unknown `a=` attributes are
 //! preserved. Numeric payload types are required; SCTP/`webrtc-datachannel`
 //! media is not modelled yet.
