@@ -15,12 +15,14 @@
 //!   - TCP allocations: Connect, ConnectionBind, CONNECTION-ID, ConnectionAttempt
 //!     indications, duplicate detection (446) and connect failure (447).
 //!
-//! Successful Allocate responses are cached with their creating transaction
-//! ID so UDP retransmissions replay the original response; a different
-//! Allocate transaction on the same 5-tuple is rejected with 437. Not
-//! implemented: a general transaction cache for non-Allocate requests, TLS on
-//! the control connection, and incoming peer connections in the lesson runtime
-//! (the state machine does expose `incomingPeer`).
+//! All authenticated request transactions are cached for 40 seconds (bounded
+//! to `max_transactions`) by 5-tuple, transaction ID, method and request hash.
+//! This covers Refresh, permissions, ChannelBind, Connect (including pending
+//! and completed async responses) and ConnectionBind; retransmissions replay
+//! the original bytes without repeating side effects. Successful Allocate
+//! responses remain available for the allocation lifetime. Not implemented:
+//! TLS on the control connection and incoming peer connections in the lesson
+//! runtime (the state machine exposes `incomingPeer`).
 
 const std = @import("std");
 const stun = @import("stun.zig");
@@ -34,6 +36,9 @@ pub const connection_timeout_ns: i64 = 30 * std.time.ns_per_s;
 /// RFC 5766 requires at least 30 s; holding longer keeps a companion port
 /// usable while the first allocation is being set up.
 pub const reservation_lifetime_ns: i64 = 300 * std.time.ns_per_s;
+/// RFC 8489 section 6.3.1 / RFC 8656 section 4 retransmission cache window.
+pub const transaction_lifetime_ns: i64 = 40 * std.time.ns_per_s;
+pub const max_transactions: usize = 1024;
 pub const max_lifetime_s: u32 = 3600;
 
 pub const Transport = enum {
@@ -146,6 +151,7 @@ pub const PeerConnection = struct {
     state: ConnectionState = .pending,
     expires_ns: i64,
     transaction_id: [12]u8,
+    request_hash: u64 = 0,
 };
 
 pub const BindAction = struct {
@@ -220,6 +226,28 @@ const TransportRequest = union(enum) {
     unsupported,
 };
 
+const Transaction = struct {
+    client: stun.SocketAddress,
+    transaction_id: [12]u8,
+    method: u16,
+    request_hash: u64,
+    expires_ns: i64,
+    /// Null while an asynchronous Connect is still pending.
+    response: ?[]u8 = null,
+
+    fn deinit(self: *Transaction, gpa: std.mem.Allocator) void {
+        if (self.response) |bytes| gpa.free(bytes);
+        self.* = undefined;
+    }
+};
+
+const TransactionLookup = union(enum) {
+    miss,
+    pending,
+    conflict,
+    hit: []const u8,
+};
+
 pub const Server = struct {
     gpa: std.mem.Allocator,
     options: Options,
@@ -229,6 +257,7 @@ pub const Server = struct {
     allocations: std.ArrayList(Allocation),
     reservations: std.ArrayList(Reservation),
     connections: std.ArrayList(PeerConnection),
+    transactions: std.ArrayList(Transaction),
     next_connection_id: u32 = 1,
     relay_requests: usize = 0,
     permissions_added: usize = 0,
@@ -243,6 +272,8 @@ pub const Server = struct {
     connections_bound: usize = 0,
     connection_failures: usize = 0,
     connection_timeouts: usize = 0,
+    transaction_replays: usize = 0,
+    transaction_evictions: usize = 0,
     indication_counter: u64 = 1,
 
     pub fn init(gpa: std.mem.Allocator, io: std.Io, options: Options) std.Io.RandomSecureError!Server {
@@ -261,6 +292,7 @@ pub const Server = struct {
             .allocations = .empty,
             .reservations = .empty,
             .connections = .empty,
+            .transactions = .empty,
         };
     }
 
@@ -269,6 +301,8 @@ pub const Server = struct {
         self.allocations.deinit(self.gpa);
         self.reservations.deinit(self.gpa);
         self.connections.deinit(self.gpa);
+        for (self.transactions.items) |*transaction| transaction.deinit(self.gpa);
+        self.transactions.deinit(self.gpa);
     }
 
     /// Issues the nonce the server would currently accept. Clients use this in
@@ -344,15 +378,31 @@ pub const Server = struct {
                 }
                 if (message.class != .request) return .{};
 
-                return switch (message.method) {
-                    stun.method.allocate => self.handleAllocate(&message, from, now_ns, offer, authenticated),
-                    stun.method.refresh => self.handleRefresh(&message, from, now_ns, authenticated),
-                    stun.method.create_permission => self.handleCreatePermission(&message, from, now_ns, authenticated),
-                    stun.method.channel_bind => self.handleChannelBind(&message, from, now_ns, authenticated),
-                    stun.method.connect => self.handleConnect(&message, from, now_ns, authenticated),
-                    stun.method.connection_bind => self.handleConnectionBind(&message, from, now_ns, authenticated),
-                    else => .{},
+                const request_hash = transactionHash(raw);
+                switch (self.lookupTransaction(from, &message, request_hash)) {
+                    .hit => |response| {
+                        self.transaction_replays += 1;
+                        return .{ .response = try self.gpa.dupe(u8, response) };
+                    },
+                    .pending => {
+                        self.transaction_replays += 1;
+                        return .{};
+                    },
+                    .conflict => return self.errorReply(&message, 400, "Bad Request", authenticated.auth),
+                    .miss => {},
+                }
+
+                var reply = switch (message.method) {
+                    stun.method.allocate => try self.handleAllocate(&message, from, now_ns, offer, authenticated),
+                    stun.method.refresh => try self.handleRefresh(&message, from, now_ns, authenticated),
+                    stun.method.create_permission => try self.handleCreatePermission(&message, from, now_ns, authenticated),
+                    stun.method.channel_bind => try self.handleChannelBind(&message, from, now_ns, authenticated),
+                    stun.method.connect => try self.handleConnect(&message, from, now_ns, authenticated, request_hash),
+                    stun.method.connection_bind => try self.handleConnectionBind(&message, from, now_ns, authenticated),
+                    else => Reply{},
                 };
+                try self.rememberTransaction(from, &message, request_hash, now_ns, &reply);
+                return reply;
             },
         }
     }
@@ -426,6 +476,7 @@ pub const Server = struct {
     /// connection succeeded. Returns the response to send on the control
     /// connection.
     pub fn connectResult(self: *Server, id: u32, now_ns: i64, succeeded: bool) Error![]u8 {
+        self.expire(now_ns);
         const index = self.connectionIndex(id) orelse return error.NoAllocation;
         const connection = self.connections.items[index];
         const allocation_index = self.allocationIndex(connection.client) orelse {
@@ -440,7 +491,21 @@ pub const Server = struct {
         if (!succeeded) {
             _ = self.connections.swapRemove(index);
             self.connection_failures += 1;
-            return self.buildError(stun.method.connect, connection.transaction_id, 447, "Connection Timeout or Failure", auth);
+            const response = try self.buildError(
+                stun.method.connect,
+                connection.transaction_id,
+                447,
+                "Connection Timeout or Failure",
+                auth,
+            );
+            try self.completeTransaction(
+                connection.client,
+                connection.transaction_id,
+                connection.request_hash,
+                now_ns,
+                response,
+            );
+            return response;
         }
 
         var address_value: [20]u8 = undefined;
@@ -451,13 +516,21 @@ pub const Server = struct {
             .{ .kind = turn.attribute_kind.xor_peer_address, .value = address },
             .{ .kind = turn.attribute_kind.connection_id, .value = &id_value },
         };
-        return turn.buildSuccessResponse(
+        const response = try turn.buildSuccessResponse(
             self.gpa,
             stun.method.connect,
             connection.transaction_id,
             &attributes,
             auth,
         );
+        try self.completeTransaction(
+            connection.client,
+            connection.transaction_id,
+            connection.request_hash,
+            now_ns,
+            response,
+        );
+        return response;
     }
 
     /// Drops expired allocations, permissions, channel bindings, reservations
@@ -514,6 +587,16 @@ pub const Server = struct {
                 continue;
             }
             connection_index += 1;
+        }
+
+        var transaction_index: usize = 0;
+        while (transaction_index < self.transactions.items.len) {
+            if (self.transactions.items[transaction_index].expires_ns <= now_ns) {
+                self.transactions.items[transaction_index].deinit(self.gpa);
+                _ = self.transactions.swapRemove(transaction_index);
+                continue;
+            }
+            transaction_index += 1;
         }
     }
 
@@ -860,6 +943,7 @@ pub const Server = struct {
         from: stun.SocketAddress,
         now_ns: i64,
         authenticated: Authenticated,
+        request_hash: u64,
     ) Error!Reply {
         const auth = authenticated.auth;
         const index = self.allocationIndex(from) orelse return self.allocationMismatch(message, auth);
@@ -885,6 +969,7 @@ pub const Server = struct {
             .peer = peer,
             .expires_ns = now_ns + connection_timeout_ns,
             .transaction_id = message.transaction_id,
+            .request_hash = request_hash,
         });
         self.connection_requests += 1;
 
@@ -1001,6 +1086,95 @@ pub const Server = struct {
     // -----------------------------------------------------------------------
     // Helpers
     // -----------------------------------------------------------------------
+
+    fn lookupTransaction(
+        self: *const Server,
+        from: stun.SocketAddress,
+        message: *const stun.Message,
+        request_hash: u64,
+    ) TransactionLookup {
+        for (self.transactions.items) |transaction| {
+            if (!sameAddress(transaction.client, from)) continue;
+            if (!std.mem.eql(u8, &transaction.transaction_id, &message.transaction_id)) continue;
+            if (transaction.method != message.method or transaction.request_hash != request_hash) {
+                return .conflict;
+            }
+            if (transaction.response) |response| return .{ .hit = response };
+            return .pending;
+        }
+        return .miss;
+    }
+
+    fn rememberTransaction(
+        self: *Server,
+        from: stun.SocketAddress,
+        message: *const stun.Message,
+        request_hash: u64,
+        now_ns: i64,
+        reply: *const Reply,
+    ) !void {
+        var response_copy: ?[]u8 = null;
+        errdefer if (response_copy) |bytes| self.gpa.free(bytes);
+        if (reply.response) |response| response_copy = try self.gpa.dupe(u8, response);
+
+        if (self.transactions.items.len >= max_transactions) {
+            self.evictOldestTransaction();
+        }
+        try self.transactions.append(self.gpa, .{
+            .client = from,
+            .transaction_id = message.transaction_id,
+            .method = message.method,
+            .request_hash = request_hash,
+            .expires_ns = now_ns + transaction_lifetime_ns,
+            .response = response_copy,
+        });
+    }
+
+    fn completeTransaction(
+        self: *Server,
+        from: stun.SocketAddress,
+        transaction_id: [12]u8,
+        request_hash: u64,
+        now_ns: i64,
+        response: []const u8,
+    ) !void {
+        const response_copy = try self.gpa.dupe(u8, response);
+        errdefer self.gpa.free(response_copy);
+
+        for (self.transactions.items) |*transaction| {
+            if (!sameAddress(transaction.client, from)) continue;
+            if (!std.mem.eql(u8, &transaction.transaction_id, &transaction_id)) continue;
+            if (transaction.method != stun.method.connect) continue;
+            if (transaction.response) |old| self.gpa.free(old);
+            transaction.response = response_copy;
+            return;
+        }
+
+        if (self.transactions.items.len >= max_transactions) {
+            self.evictOldestTransaction();
+        }
+        try self.transactions.append(self.gpa, .{
+            .client = from,
+            .transaction_id = transaction_id,
+            .method = stun.method.connect,
+            .request_hash = request_hash,
+            .expires_ns = now_ns + transaction_lifetime_ns,
+            .response = response_copy,
+        });
+    }
+
+    fn evictOldestTransaction(self: *Server) void {
+        if (self.transactions.items.len == 0) return;
+        var oldest: usize = 0;
+        for (self.transactions.items[1..], 1..) |transaction, index| {
+            if (transaction.expires_ns < self.transactions.items[oldest].expires_ns) {
+                oldest = index;
+            }
+        }
+        self.transactions.items[oldest].deinit(self.gpa);
+        _ = self.transactions.swapRemove(oldest);
+        self.transaction_evictions += 1;
+    }
 
     fn addPermission(
         self: *Server,
@@ -1167,6 +1341,10 @@ pub const Server = struct {
         });
     }
 };
+
+fn transactionHash(raw: []const u8) u64 {
+    return std.hash.Wyhash.hash(0, raw);
+}
 
 fn errorValue(code: u16, reason: []const u8, buffer: *[160]u8) []const u8 {
     buffer[0] = 0;
@@ -1747,6 +1925,135 @@ test "incoming peer yields a ConnectionAttempt indication" {
     defer bind_reply.deinit(gpa);
     try turn.expectSuccess(gpa, bind_reply.response.?, stun.method.connection_bind, auth.key[0..]);
     try std.testing.expect(bind_reply.bound_connection != null);
+}
+
+test "non-Allocate transactions replay without repeating side effects" {
+    const gpa = std.testing.allocator;
+    var server = testServer(gpa);
+    defer server.deinit();
+
+    var nonce: Nonce = undefined;
+    const auth = testAuth(&server, test_user, test_password, 0, &nonce);
+    const client = ipv4(.{ 127, 0, 0, 1 }, 40400);
+    const peer = ipv4(.{ 127, 0, 0, 1 }, 41000);
+    const relay = ipv4(.{ 127, 0, 0, 1 }, 50000);
+
+    const allocate = try turn.buildAllocateRequest(gpa, @splat(101), auth);
+    defer gpa.free(allocate);
+    var allocate_reply = try server.handle(allocate, client, 0, .{ .primary = relay });
+    defer allocate_reply.deinit(gpa);
+
+    const permission = try turn.buildCreatePermissionRequest(gpa, @splat(102), &[_]stun.SocketAddress{peer}, auth);
+    defer gpa.free(permission);
+    var permission_reply = try server.handle(permission, client, 0, .{ .primary = relay });
+    defer permission_reply.deinit(gpa);
+    const original = try gpa.dupe(u8, permission_reply.response.?);
+    defer gpa.free(original);
+    const original_expiry = server.allocations.items[0].permissions.items[0].expires_ns;
+
+    const replay_time = 10 * std.time.ns_per_s;
+    var replay = try server.handle(permission, client, replay_time, .{ .primary = relay });
+    defer replay.deinit(gpa);
+    try std.testing.expectEqualSlices(u8, original, replay.response.?);
+    try std.testing.expectEqual(original_expiry, server.allocations.items[0].permissions.items[0].expires_ns);
+    try std.testing.expectEqual(@as(usize, 1), server.permissions_added);
+    try std.testing.expectEqual(@as(usize, 1), server.transaction_replays);
+
+    // Once the 40-second cache window expires, the request is processed again.
+    var reprocessed = try server.handle(
+        permission,
+        client,
+        transaction_lifetime_ns,
+        .{ .primary = relay },
+    );
+    defer reprocessed.deinit(gpa);
+    try std.testing.expect(reprocessed.response != null);
+    try std.testing.expectEqual(
+        transaction_lifetime_ns + permission_lifetime_ns,
+        server.allocations.items[0].permissions.items[0].expires_ns,
+    );
+    try std.testing.expectEqual(@as(usize, 1), server.transaction_replays);
+}
+
+test "transaction replay survives allocation deletion after Refresh zero" {
+    const gpa = std.testing.allocator;
+    var server = testServer(gpa);
+    defer server.deinit();
+
+    var nonce: Nonce = undefined;
+    const auth = testAuth(&server, test_user, test_password, 0, &nonce);
+    const client = ipv4(.{ 127, 0, 0, 1 }, 40410);
+    const relay = ipv4(.{ 127, 0, 0, 1 }, 50000);
+
+    const allocate = try turn.buildAllocateRequest(gpa, @splat(111), auth);
+    defer gpa.free(allocate);
+    var allocate_reply = try server.handle(allocate, client, 0, .{ .primary = relay });
+    defer allocate_reply.deinit(gpa);
+
+    const refresh = try turn.buildRefreshRequest(gpa, @splat(112), 0, auth);
+    defer gpa.free(refresh);
+    var first = try server.handle(refresh, client, 0, .{ .primary = relay });
+    defer first.deinit(gpa);
+    const original = try gpa.dupe(u8, first.response.?);
+    defer gpa.free(original);
+    try std.testing.expectEqual(@as(usize, 0), server.allocations.items.len);
+
+    var replay = try server.handle(refresh, client, std.time.ns_per_s, .{ .primary = relay });
+    defer replay.deinit(gpa);
+    try std.testing.expectEqualSlices(u8, original, replay.response.?);
+    try std.testing.expectEqual(@as(usize, 0), server.allocations.items.len);
+    try std.testing.expectEqual(@as(usize, 1), server.transaction_replays);
+}
+
+test "pending and completed Connect transactions replay" {
+    const gpa = std.testing.allocator;
+    var server = testServer(gpa);
+    defer server.deinit();
+
+    var nonce: Nonce = undefined;
+    const auth = testAuth(&server, test_user, test_password, 0, &nonce);
+    const client = ipv4(.{ 127, 0, 0, 1 }, 40420);
+    const peer = ipv4(.{ 127, 0, 0, 1 }, 41000);
+    const relay = ipv4(.{ 127, 0, 0, 1 }, 50000);
+
+    const allocate = try turn.buildAllocateRequestWith(gpa, @splat(121), auth, .{
+        .transport_protocol = turn.transport.tcp,
+    });
+    defer gpa.free(allocate);
+    var allocate_reply = try server.handle(allocate, client, 0, .{ .primary = relay });
+    defer allocate_reply.deinit(gpa);
+
+    const connect = try turn.buildConnectRequest(gpa, @splat(122), peer, auth);
+    defer gpa.free(connect);
+    var first = try server.handle(connect, client, 0, .{ .primary = relay });
+    defer first.deinit(gpa);
+    const connection_id = first.connection_id orelse return error.TestUnexpectedResult;
+    try std.testing.expect(first.response == null);
+    try std.testing.expectEqual(@as(usize, 1), server.connection_requests);
+
+    // A retransmission while the TCP connect is pending must not open a
+    // second connection or turn into a duplicate 446.
+    var pending_replay = try server.handle(connect, client, std.time.ns_per_s, .{ .primary = relay });
+    defer pending_replay.deinit(gpa);
+    try std.testing.expect(pending_replay.response == null);
+    try std.testing.expect(pending_replay.connect_peer == null);
+    try std.testing.expectEqual(@as(usize, 1), server.connection_requests);
+    try std.testing.expectEqual(@as(usize, 1), server.connections.items.len);
+
+    const completed = try server.connectResult(connection_id, 2 * std.time.ns_per_s, true);
+    defer gpa.free(completed);
+    var completed_replay = try server.handle(connect, client, 3 * std.time.ns_per_s, .{ .primary = relay });
+    defer completed_replay.deinit(gpa);
+    try std.testing.expectEqualSlices(u8, completed, completed_replay.response.?);
+    try std.testing.expect(completed_replay.connect_peer == null);
+    try std.testing.expectEqual(@as(usize, 2), server.transaction_replays);
+
+    const duplicate = try turn.buildConnectRequest(gpa, @splat(123), peer, auth);
+    defer gpa.free(duplicate);
+    var duplicate_reply = try server.handle(duplicate, client, 4 * std.time.ns_per_s, .{ .primary = relay });
+    defer duplicate_reply.deinit(gpa);
+    const duplicate_code = try turn.parseErrorCode(gpa, duplicate_reply.response.?);
+    try std.testing.expectEqual(@as(u16, 446), duplicate_code.code);
 }
 
 test "nonce issuer accepts fresh values and rejects tampering" {

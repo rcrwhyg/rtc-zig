@@ -170,7 +170,9 @@ ICE 候选类型：host、srflx、prflx、relay。优先级与配对检查是重
 
 **TURN over TCP**（`rtc/turn_server.zig` + `ch07/27_turn_tcp`，RFC 6062）：控制连接是 TCP，Allocate 带 `REQUESTED-TRANSPORT=6`；`Connect` 只记录 pending 连接并返回 `connection_id`，真正的 TCP 连接由运行时打开，再用 `connectResult(id, ok)` 生成 **CONNECTION-ID** 成功响应或 **447**。客户端在**另一条** TCP 连接上发 `ConnectionBind`，服务器校验 id 仍 pending、用户名与 allocation 一致、且源 5-tuple 不同于控制连接（否则 400），绑定成功后两端原始字节直接互转；pending 连接 30 s 内未绑定则回收。重复 Connect 返回 **446**。STUN over TCP 用头部自带的长度字段分帧（无 RFC 4571 前缀），与 ICE-TCP 的 16 位前缀不同。
 
-**边界**：TURN 控制连接未用 TLS，入站 peer 连接只在状态机（`incomingPeer`）中提供、课程未铺进站运行；非长期凭据机制、SASLprep 与非 Allocate 通用事务缓存也未做。ICE 尚未做 TURN 候选的自动收集与常驻事件循环（检查仍由课程脚本驱动）。SCTP 的 AUTH 密钥管理 chunk（HMAC ID 0）未处理，假设密钥由外部预共享；PMTU 用二分探测而非真实 ICMP 反馈。这些都在 `doc/status.md` 的已知问题表中。
+**事务缓存**：`turn_server.zig` 对所有已认证请求维护 40 秒、最多 1024 条的缓存，键为 5-tuple、transaction ID、method 与请求指纹。相同事务重放原响应且不重复副作用；Refresh(0) 删除 allocation 后仍可重放；Connect 在 pending 期间收到同事务重传不会再开连接，`connectResult` 完成后重放成功/失败响应。不同请求复用同一 transaction ID 返回 400。
+
+**边界**：TURN 控制连接未用 TLS，入站 peer 连接只在状态机（`incomingPeer`）中提供、课程未铺进站运行；非长期凭据机制与 SASLprep 也未做。ICE 尚未做 TURN 候选的自动收集与常驻事件循环（检查仍由课程脚本驱动）。SCTP 的 AUTH 密钥管理 chunk（HMAC ID 0）未处理，假设密钥由外部预共享；PMTU 用二分探测而非真实 ICMP 反馈。这些都在 `doc/status.md` 的已知问题表中。
 
 ### 2.4 RTP/RTCP/SCTP
 

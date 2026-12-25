@@ -79,6 +79,7 @@ project-original implementation rather than a claim about the book's text.
 | TOC ch7 ICE-TCP | ready (RFC 6544 pairing, passive listener, RFC 4571 framing) |
 | TOC ch7 TURN auth | ready (401/438/441/486/442, quotas, EVEN-PORT, reservation token) |
 | TOC ch7 TURN over TCP | ready (RFC 6062 Connect, ConnectionBind, raw relay) |
+| TURN transaction cache | ready (40-second/1024-entry cache, request fingerprint, Refresh(0) and pending/completed Connect replay) |
 | TOC ch7 SCTP AUTH | ready (RFC 4895 SHA-1/SHA-256, keyring, tamper detection) |
 | TOC ch7 SCTP paths | ready (heartbeats, RTT election, failover, PMTU probes) |
 | TOC ch7 SCTP re-config | ready (add streams, SSN reset, Last TSN) |
@@ -96,7 +97,7 @@ project-original implementation rather than a claim about the book's text.
 | Colour matrices and I420 geometry | ready (BT.601/709 limited+full, plus exact 20-bit paths; BT.709 full is an extension) |
 | Format conversion (BGR24, YUY2, I420) | ready |
 | Reference coverage | the upstream repository contains `Common/` and `ch01`-`ch04`; `ch04` only enumerates audio devices. All Zig lesson IDs are project-defined, with source-port, replacement, and original work explicitly distinguished in the chapter map |
-| Implemented lessons | 63 lessons and 401 test declarations; macOS Zig 0.17.1 `zig build verify` verified |
+| Implemented lessons | 63 lessons and 404 test declarations; macOS Zig 0.17.1 `zig build verify` verified |
 | Platform runtime | Windows has Media Foundation, WASAPI, and hash-pinned OpenH264; macOS/Linux run pure-Zig modules; Android/iOS are compile-check only |
 | Protocol completeness | teaching subsets with explicit gaps tracked in [`doc/rfc/README.md`](doc/rfc/README.md) and the roadmap |
 | AI collaboration and RFC map | ready (`AGENTS.md`, project skills, learning path, `doc/rfc/`) |
@@ -109,7 +110,7 @@ See [`doc/roadmap.md`](doc/roadmap.md) for the full plan.
   official stable release confirmed on 2026-12-25.
 - No third-party Zig dependencies at this time.
 - Windows has Media Foundation, WASAPI and OpenH264 backends. macOS 0.17.1 is
-  verified for 401 tests, `zig build verify`, representative lessons and
+  verified for 404 tests, `zig build verify`, representative lessons and
   `zig build -Dtarget=x86_64-windows`; platform-only lessons report
   `UnsupportedPlatform` and exit cleanly. GitHub Actions adds native
   Linux/macOS/Windows verification plus Android and iOS compile checks. See

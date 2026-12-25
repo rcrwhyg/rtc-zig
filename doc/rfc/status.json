@@ -26,7 +26,7 @@
     {
       "baseline": 5766,
       "current": 8656,
-      "project": "TURN keeps RFC 5766 baseline with RFC 7983/8656 channel range and Allocate replay/437 fixes"
+      "project": "TURN keeps RFC 5766 baseline with RFC 7983/8656 channel range, Allocate replay/437 fixes and a bounded 40-second general transaction cache"
     },
     {
       "baseline": 6347,

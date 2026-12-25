@@ -12,9 +12,9 @@
 
 ## 现在在哪
 
-项目共 135 个 Zig 文件、63 门课程、401 个测试声明。macOS + Zig 0.17.1 已实测：
+项目共 135 个 Zig 文件、63 门课程、404 个测试声明。macOS + Zig 0.17.1 已实测：
 
-- `zig build test --summary all`：401/401 通过；
+- `zig build test --summary all`：404/404 通过；
 - `zig build test -Doptimize=ReleaseSafe` 与 `ReleaseFast`：通过；
 - `zig build verify`：测试、格式、课程清单和四个平台无关冒烟课程通过；
 - `zig build -Dtarget=x86_64-windows`：通过；
@@ -63,7 +63,7 @@ git log -1 --oneline
 2. 首次验证：
 
 ```sh
-zig build verify               # 401/401 + fmt-check + CLI 冒烟
+zig build verify               # 404/404 + fmt-check + CLI 冒烟
 zig build run -- list | grep -c '^  ch'   # 63
 zig build -Dtarget=x86_64-windows
 ```
@@ -85,15 +85,17 @@ zig build -Dtarget=x86_64-windows
    （CRLNumber、DeltaCRLIndicator、IssuingDistributionPoint、CertificateIssuer、
    reasonCode/removeFromCRL）都有测试并通过 OpenSSL 复核；`ch07/31_crl_indirect`
    已加入课程清单。OCSP 委托 responder/EKU、Nonce（RFC 9654）、HTTP 与
-   directoryName constraints 作为独立后续项；下一主任务切换到 `P1-TURN`：
-   控制连接 TLS、完整入站 peer 运行时和非 Allocate 通用事务缓存。
+   directoryName constraints 作为独立后续项。`P1-TURN` 的通用事务缓存已完成：
+   40 秒/1024 条上限、5-tuple + transaction ID + method + 请求指纹、pending/完成
+   Connect 重放、Refresh(0) 删除后重放；当前继续推进控制连接 TLS 与完整入站 peer
+   运行时。
 - 按 `rtc-protocol-engineering`（若已安装）与 `doc/rfc/README.md` 工作；同步更新
   `doc/rfc/media-security.md`、`doc/rtc/advanced.md`、本文件、课程表和 roadmap。
   任何偏差明确记录，不静默修改。
 
 | 项目 | 状态 |
 |------|------|
-| Zig 0.17.1 工程、CLI、测试、格式化 | ✅ macOS 401/401 测试通过 |
+| Zig 0.17.1 工程、CLI、测试、格式化 | ✅ macOS 404/404 测试通过 |
 | `src/common/types.zig`、`bytes.zig` | ✅ |
 | `src/common/hex.zig` | ✅ 运行时十六进制编解码 + xxd 布局 |
 | `src/common/utf8.zig` | ✅ 严格 RFC 3629 校验、错误原因与字节偏移 |
@@ -345,7 +347,7 @@ RFC 索引、状态文档校准和 P0 协议加固。后续工作按 [`roadmap.m
 git clone https://github.com/rcrwhyg/rtc-zig.git
 cd rtc-zig
 zig version                  # 必须是 0.17.1，见 .zigversion
-zig build verify             # 401/401 + fmt-check + CLI 冒烟
+zig build verify             # 404/404 + fmt-check + CLI 冒烟
 zig build run -- list        # 应列出 63 门课程
 ```
 
@@ -375,9 +377,9 @@ zig build run -- list        # 应列出 63 门课程
 | JPEG 只支持 baseline | 渐进式/算术编码/CMYK/12-bit 返回 `error.Unsupported` | `src/file/jpeg.zig` 顶部 |
 | MP4 只支持非分片文件 | `moof`/fMP4 未实现 | `src/file/mp4.zig` 顶部 |
 | DEFLATE 压缩结果不与 zlib 逐字节相同 | 位流允许不同块划分；以互相解压验证 | `doc/rtc/advanced.md` 1.1 |
-| STUN/TURN 已支持长期凭据、nonce 生命周期、多用户和成功 Allocate 响应重放 | 非长期凭据机制、SASLprep、非 Allocate 通用事务缓存未实现 | `src/rtc/stun.zig` 顶部、`src/rtc/turn_server.zig` 顶部 |
+| STUN/TURN 已支持长期凭据、nonce 生命周期、多用户、Allocate 重放与通用事务缓存 | 非长期凭据机制与 SASLprep 未实现；40 秒缓存仅驻留单个 Server 实例，重启后会丢失 | `src/rtc/stun.zig` 顶部、`src/rtc/turn_server.zig` 顶部 |
 | ICE 已支持真实 UDP、角色冲突、consent、restart 与 TCP 候选 | TURN 候选的自动收集与常驻事件循环未做；检查仍由课程脚本驱动 | `src/rtc/ice.zig` 顶部 |
-| TURN 已支持 UDP 中继、认证/配额、EVEN-PORT 与 TCP allocation | 控制连接未用 TLS；入站 peer 连接只有状态机（`incomingPeer`），课程未铺进站运行时；权限按 IP 存储 | `src/rtc/turn_server.zig` 顶部 |
+| TURN 已支持 UDP 中继、认证/配额、EVEN-PORT、TCP allocation 与通用事务缓存 | 控制连接未用 TLS；入站 peer 连接只有状态机（`incomingPeer`），课程未铺进站运行时；权限按 IP 存储 | `src/rtc/turn_server.zig` 顶部 |
 | 重复 Allocate 与 channel 范围已对齐 RFC 8656/RFC 7983 | 同事务重传精确重放原成功响应；不同事务返回 437；channel 仅允许 `0x4000..0x4FFF`，`0x5000..0xFFFF` 拒绝 | `src/rtc/turn.zig`、`src/rtc/turn_server.zig` |
 | SCTP 已有发送端运行时 | 单路径、无 I-DATA；AUTH 只支持预共享密钥（HMAC ID 0 密钥管理未处理）；PMTU 用二分探针而非 ICMP | `src/rtc/sctp_runtime.zig` 顶部 |
 | SCTP 已实现流复位与 FORWARD-TSN | 只做 OUT-REQ/RESP；IN-REQ 只编解码，SSN/TSN 重置与增加流已在运行时提供 | `src/rtc/sctp.zig` 顶部 |
