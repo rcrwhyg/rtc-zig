@@ -1,0 +1,16 @@
+rtc-zig
+Copyright 2026 rtc-zig contributors
+
+The original contents of this repository are dual-licensed under
+Apache License 2.0 (LICENSE-APACHE) or the MIT License (LICENSE-MIT), at your
+option.
+
+This project references the companion source repository
+https://github.com/davidapp/rtcbook for behavioral comparison but does not
+redistribute that repository's source tree.
+
+The BMP and AVI samples under testdata/rtcbook/ are redistributed from that
+repository under its MIT license; see testdata/rtcbook/README.md.
+
+Third-party components remain under their own licenses as recorded in
+THIRD_PARTY_NOTICES.md and third_party/.

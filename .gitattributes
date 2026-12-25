@@ -1,0 +1,12 @@
+* text=auto eol=lf
+
+*.zig text eol=lf
+*.zon text eol=lf
+*.md text eol=lf
+*.txt text eol=lf
+*.json text eol=lf
+
+*.exe binary
+*.dll binary
+*.lib binary
+*.pdb binary

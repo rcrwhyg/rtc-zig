@@ -1,0 +1,34 @@
+# Zig build artifacts
+.zig-cache/
+zig-cache/
+zig-out/
+*.o
+*.obj
+*.pdb
+*.ilk
+*.exe
+*.dll
+*.so
+*.dylib
+*.a
+*.lib
+
+# Runtime binary not shipped by the reference repository
+!third_party/openh264/win64/*.dll
+
+# Editor / OS
+.idea/
+.vs/
+.DS_Store
+Thumbs.db
+
+# Lesson output
+*.yuv
+*.i420
+*.pcm
+*.ppm
+*.wav
+*.wav.out
+*.y4m
+vmaf*.json
+*.log

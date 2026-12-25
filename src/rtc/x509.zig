@@ -1,0 +1,1565 @@
+//! Minimal X.509 DER support for DTLS: parse P-256 certificates, build them,
+//! and validate a short chain against a trust store.
+//!
+//! Scope:
+//!   - Certificate / TBSCertificate DER framing (definite lengths only);
+//!   - SubjectPublicKeyInfo with `id-ecPublicKey` + `prime256v1`;
+//!   - issuer/subject CN, serial, validity, `basicConstraints`
+//!     (`cA` + `pathLenConstraint`), `keyUsage` and `subjectAltName`;
+//!   - ECDSA-with-SHA256 signature verification, self-signed or issued;
+//!   - leaf-to-root chain walking with validity, CA, key usage, path length,
+//!     name and signature checks;
+//!   - certificate revocation lists: parse, sign, verify and check serials.
+//!
+//! Not implemented: name constraints, OCSP, indirect/delta CRLs, IPv6 SAN
+//! matching, other curves, and signature algorithms other than ECDSA P-256.
+//! The name chain is compared by common name, not by full DER Name equality.
+
+const std = @import("std");
+
+const EcdsaPublicKey = std.crypto.sign.ecdsa.EcdsaP256Sha256.PublicKey;
+const EcdsaSignature = std.crypto.sign.ecdsa.EcdsaP256Sha256.Signature;
+pub const EcdsaKeyPair = std.crypto.sign.ecdsa.EcdsaP256Sha256.KeyPair;
+
+pub const Error = error{
+    Truncated,
+    InvalidTag,
+    InvalidLength,
+    UnsupportedAlgorithm,
+    InvalidCertificate,
+} || std.mem.Allocator.Error;
+
+const oid_common_name = [_]u8{ 0x55, 0x04, 0x03 }; // 2.5.4.3
+const oid_ecdsa_sha256 = [_]u8{ 0x2A, 0x86, 0x48, 0xCE, 0x3D, 0x04, 0x03, 0x02 }; // 1.2.840.10045.4.3.2
+const oid_ec_public_key = [_]u8{ 0x2A, 0x86, 0x48, 0xCE, 0x3D, 0x02, 0x01 }; // 1.2.840.10045.2.1
+const oid_prime256v1 = [_]u8{ 0x2A, 0x86, 0x48, 0xCE, 0x3D, 0x03, 0x01, 0x07 }; // 1.2.840.10045.3.1.7
+const oid_basic_constraints = [_]u8{ 0x55, 0x1D, 0x13 }; // 2.5.29.19
+const oid_key_usage = [_]u8{ 0x55, 0x1D, 0x0F }; // 2.5.29.15
+const oid_subject_alt_name = [_]u8{ 0x55, 0x1D, 0x11 }; // 2.5.29.17
+
+const sig_alg_der = [_]u8{
+    0x30, 0x0A, // SEQUENCE, 10 bytes
+    0x06, 0x08,
+    0x2A, 0x86,
+    0x48, 0xCE,
+    0x3D, 0x04,
+    0x03, 0x02,
+};
+
+pub const Validity = struct {
+    /// Unix seconds, inclusive on both ends.
+    not_before: i64,
+    not_after: i64,
+
+    pub fn contains(self: Validity, unix_seconds: i64) bool {
+        return unix_seconds >= self.not_before and unix_seconds <= self.not_after;
+    }
+};
+
+/// `keyUsage` bits (RFC 5280 section 4.2.1.3), MSB-first in the BIT STRING.
+pub const KeyUsage = struct {
+    pub const digital_signature: u16 = 1 << 0;
+    pub const non_repudiation: u16 = 1 << 1;
+    pub const key_encipherment: u16 = 1 << 2;
+    pub const data_encipherment: u16 = 1 << 3;
+    pub const key_agreement: u16 = 1 << 4;
+    pub const key_cert_sign: u16 = 1 << 5;
+    pub const crl_sign: u16 = 1 << 6;
+    pub const encipher_only: u16 = 1 << 7;
+    pub const decipher_only: u16 = 1 << 8;
+};
+
+pub const Certificate = struct {
+    /// Exact DER bytes of TBSCertificate, including its tag and length. This is
+    /// what the signature covers.
+    tbs: []const u8,
+    /// DER-encoded ECDSA signature (no BIT STRING wrapper).
+    signature: []const u8,
+    public_key: EcdsaPublicKey,
+    /// Subject CN, empty when the subject has no CN attribute.
+    common_name: []const u8,
+    /// Issuer CN, empty when the issuer has no CN attribute.
+    issuer_common_name: []const u8,
+    /// DER INTEGER value of the serial number (no tag or length).
+    serial: []const u8,
+    validity: Validity,
+    /// `basicConstraints.cA`; false when the extension is absent.
+    is_ca: bool,
+    /// `basicConstraints.pathLenConstraint`; null when absent.
+    path_len: ?u8,
+    /// `keyUsage` bits; null when the extension is absent.
+    key_usage: ?u16,
+    /// Content of the `subjectAltName` SEQUENCE (GeneralName TLVs); empty when
+    /// the extension is absent.
+    subject_alt_names: []const u8,
+
+    /// Verifies the self-signature (issuer and subject are the same entity).
+    pub fn verify(self: Certificate) bool {
+        return self.verifySignedBy(self);
+    }
+
+    /// Verifies the ECDSA-SHA256 signature over `self.tbs` with `issuer`'s key.
+    /// Validity and names are *not* checked here.
+    pub fn verifySignedBy(self: Certificate, issuer: Certificate) bool {
+        const signature = EcdsaSignature.fromDer(self.signature) catch return false;
+        signature.verify(self.tbs, issuer.public_key) catch return false;
+        return true;
+    }
+
+    pub fn validAt(self: Certificate, unix_seconds: i64) bool {
+        return self.validity.contains(unix_seconds);
+    }
+
+    pub fn allows(self: Certificate, usage_bit: u16) bool {
+        const usage = self.key_usage orelse return true;
+        return (usage & usage_bit) != 0;
+    }
+
+    /// Matches `host` against the dNSName and iPAddress subjectAltName entries.
+    /// A leading `*.` matches exactly one label. IPv6 literals are not matched.
+    pub fn matchesHost(self: Certificate, host: []const u8) bool {
+        var index: usize = 0;
+        while (index < self.subject_alt_names.len) {
+            const name = next(self.subject_alt_names, &index) catch return false;
+            switch (name.tag) {
+                0x82 => if (dnsNameMatches(name.value, host)) return true,
+                0x87 => if (ipv4Matches(name.value, host)) return true,
+                else => {},
+            }
+        }
+        return false;
+    }
+};
+
+const Tlv = struct {
+    tag: u8,
+    value: []const u8,
+    /// Tag, length and value.
+    raw: []const u8,
+};
+
+fn next(data: []const u8, index: *usize) Error!Tlv {
+    if (index.* + 2 > data.len) return error.Truncated;
+
+    const tag = data[index.*];
+    const first = data[index.* + 1];
+    var header: usize = 2;
+    var length: usize = 0;
+
+    if (first < 0x80) {
+        length = first;
+    } else {
+        const count = first & 0x7f;
+        if (count == 0 or count > 3) return error.InvalidLength; // DER: no indefinite form
+        if (index.* + 2 + count > data.len) return error.Truncated;
+        var i: usize = 0;
+        while (i < count) : (i += 1) {
+            length = (length << 8) | data[index.* + 2 + i];
+        }
+        header += count;
+    }
+
+    if (index.* + header + length > data.len) return error.Truncated;
+    const start = index.*;
+    const value = data[start + header ..][0..length];
+    index.* = start + header + length;
+    return .{ .tag = tag, .value = value, .raw = data[start..index.*] };
+}
+
+pub fn parse(der: []const u8) Error!Certificate {
+    var outer_index: usize = 0;
+    const outer = try next(der, &outer_index);
+    if (outer.tag != 0x30) return error.InvalidTag;
+    if (outer_index != der.len) return error.InvalidLength;
+
+    var index: usize = 0;
+    const tbs = try next(outer.value, &index);
+    if (tbs.tag != 0x30) return error.InvalidTag;
+    const signature_algorithm = try next(outer.value, &index);
+    if (signature_algorithm.tag != 0x30) return error.InvalidTag;
+    const signature_bits = try next(outer.value, &index);
+    if (signature_bits.tag != 0x03) return error.InvalidTag;
+    if (index != outer.value.len) return error.InvalidLength;
+
+    if (!isSingleOid(signature_algorithm.value, &oid_ecdsa_sha256)) {
+        return error.UnsupportedAlgorithm;
+    }
+    if (signature_bits.value.len < 2 or signature_bits.value[0] != 0) {
+        return error.InvalidCertificate;
+    }
+    const signature = signature_bits.value[1..];
+
+    // TBSCertificate: [0] version, serial, signature, issuer, validity,
+    // subject, subjectPublicKeyInfo. Unique IDs and extensions are ignored.
+    var tbs_index: usize = 0;
+    if (tbs.value.len != 0 and tbs.value[0] == 0xA0) {
+        _ = try next(tbs.value, &tbs_index);
+    }
+    const serial = try next(tbs.value, &tbs_index);
+    if (serial.tag != 0x02) return error.InvalidTag;
+    const inner_algorithm = try next(tbs.value, &tbs_index);
+    if (inner_algorithm.tag != 0x30) return error.InvalidTag;
+    const issuer = try next(tbs.value, &tbs_index);
+    if (issuer.tag != 0x30) return error.InvalidTag;
+    const validity = try next(tbs.value, &tbs_index);
+    if (validity.tag != 0x30) return error.InvalidTag;
+    const subject = try next(tbs.value, &tbs_index);
+    if (subject.tag != 0x30) return error.InvalidTag;
+    const spki = try next(tbs.value, &tbs_index);
+    if (spki.tag != 0x30) return error.InvalidTag;
+
+    const common_name = try findCommonName(subject.value);
+    const issuer_common_name = try findCommonName(issuer.value);
+
+    var validity_index: usize = 0;
+    const not_before_tlv = try next(validity.value, &validity_index);
+    const not_after_tlv = try next(validity.value, &validity_index);
+    if (validity_index != validity.value.len) return error.InvalidLength;
+    const parsed_validity = Validity{
+        .not_before = try parseTime(not_before_tlv.tag, not_before_tlv.value),
+        .not_after = try parseTime(not_after_tlv.tag, not_after_tlv.value),
+    };
+
+    var spki_index: usize = 0;
+    const algorithm = try next(spki.value, &spki_index);
+    if (algorithm.tag != 0x30) return error.InvalidTag;
+    const key_bits = try next(spki.value, &spki_index);
+    if (key_bits.tag != 0x03) return error.InvalidTag;
+    if (key_bits.value.len < 2 or key_bits.value[0] != 0) {
+        return error.InvalidCertificate;
+    }
+    if (!isEcP256(algorithm.value)) return error.UnsupportedAlgorithm;
+
+    const public_key = EcdsaPublicKey.fromSec1(key_bits.value[1..]) catch {
+        return error.InvalidCertificate;
+    };
+
+    // Optional trailing fields: issuerUniqueID [1], subjectUniqueID [2] and
+    // extensions [3] EXPLICIT { SEQUENCE OF Extension }.
+    var extensions: []const u8 = &.{};
+    while (tbs_index < tbs.value.len) {
+        const field = try next(tbs.value, &tbs_index);
+        switch (field.tag) {
+            0x81, 0x82 => {},
+            0xA3 => {
+                var field_index: usize = 0;
+                const sequence = try next(field.value, &field_index);
+                if (sequence.tag != 0x30 or field_index != field.value.len) {
+                    return error.InvalidCertificate;
+                }
+                extensions = sequence.value;
+            },
+            else => return error.InvalidCertificate,
+        }
+    }
+    const parsed_extensions = try parseExtensions(extensions);
+
+    return .{
+        .tbs = tbs.raw,
+        .signature = signature,
+        .public_key = public_key,
+        .common_name = common_name,
+        .issuer_common_name = issuer_common_name,
+        .serial = serial.value,
+        .validity = parsed_validity,
+        .is_ca = parsed_extensions.is_ca,
+        .path_len = parsed_extensions.path_len,
+        .key_usage = parsed_extensions.key_usage,
+        .subject_alt_names = parsed_extensions.subject_alt_names,
+    };
+}
+
+fn isSingleOid(sequence: []const u8, expected: []const u8) bool {
+    var index: usize = 0;
+    const oid = next(sequence, &index) catch return false;
+    if (oid.tag != 0x06 or index != sequence.len) return false;
+    return std.mem.eql(u8, oid.value, expected);
+}
+
+fn isEcP256(sequence: []const u8) bool {
+    var index: usize = 0;
+    const curve_oid = next(sequence, &index) catch return false;
+    if (curve_oid.tag != 0x06) return false;
+    const named_curve = next(sequence, &index) catch return false;
+    if (named_curve.tag != 0x06 or index != sequence.len) return false;
+    return std.mem.eql(u8, curve_oid.value, &oid_ec_public_key) and
+        std.mem.eql(u8, named_curve.value, &oid_prime256v1);
+}
+
+fn findCommonName(name: []const u8) Error![]const u8 {
+    var index: usize = 0;
+    while (index < name.len) {
+        const rdn = try next(name, &index);
+        if (rdn.tag != 0x31) return error.InvalidTag;
+
+        var rdn_index: usize = 0;
+        while (rdn_index < rdn.value.len) {
+            const atv = try next(rdn.value, &rdn_index);
+            if (atv.tag != 0x30) return error.InvalidTag;
+
+            var atv_index: usize = 0;
+            const oid = try next(atv.value, &atv_index);
+            if (oid.tag != 0x06) return error.InvalidTag;
+            const value = try next(atv.value, &atv_index);
+            if (std.mem.eql(u8, oid.value, &oid_common_name)) return value.value;
+        }
+    }
+    // A CN is not mandatory in X.509; callers treat an empty string as absent.
+    return &.{};
+}
+
+/// Parses a UTCTime (`YYMMDDHHMMSSZ`, tag 0x17) or GeneralizedTime
+/// (`YYYYMMDDHHMMSSZ`, tag 0x18) value into Unix seconds.
+pub fn parseTime(tag: u8, value: []const u8) Error!i64 {
+    var year: i64 = 0;
+    var rest: []const u8 = undefined;
+    if (tag == 0x17) {
+        if (value.len != 13) return error.InvalidCertificate;
+        const two_digit = try parseDigits(value[0..2]);
+        year = if (two_digit >= 50) 1900 + two_digit else 2000 + two_digit;
+        rest = value[2..];
+    } else if (tag == 0x18) {
+        if (value.len != 15) return error.InvalidCertificate;
+        year = try parseDigits(value[0..4]);
+        rest = value[4..];
+    } else {
+        return error.InvalidCertificate;
+    }
+
+    if (rest.len != 11 or rest[10] != 'Z') return error.InvalidCertificate;
+    const month = try parseDigits(rest[0..2]);
+    const day = try parseDigits(rest[2..4]);
+    const hour = try parseDigits(rest[4..6]);
+    const minute = try parseDigits(rest[6..8]);
+    const second = try parseDigits(rest[8..10]);
+    if (month < 1 or month > 12 or day < 1 or day > 31) return error.InvalidCertificate;
+    if (hour > 23 or minute > 59 or second > 60) return error.InvalidCertificate;
+
+    return daysFromCivil(year, month, day) * 86400 + hour * 3600 + minute * 60 + second;
+}
+
+fn parseDigits(text: []const u8) Error!i64 {
+    var value: i64 = 0;
+    for (text) |byte| {
+        if (byte < '0' or byte > '9') return error.InvalidCertificate;
+        value = value * 10 + (byte - '0');
+    }
+    return value;
+}
+
+/// Days since 1970-01-01, after Howard Hinnant's `days_from_civil`.
+fn daysFromCivil(year: i64, month: i64, day: i64) i64 {
+    const adjusted_year = year - @as(i64, if (month <= 2) 1 else 0);
+    const era = @divFloor(adjusted_year, 400);
+    const year_of_era = adjusted_year - era * 400;
+    const shifted_month = if (month > 2) month - 3 else month + 9;
+    const day_of_year = @divFloor(153 * shifted_month + 2, 5) + day - 1;
+    const day_of_era = year_of_era * 365 + @divFloor(year_of_era, 4) -
+        @divFloor(year_of_era, 100) + day_of_year;
+    return era * 146097 + day_of_era - 719468;
+}
+
+const ParsedExtensions = struct {
+    is_ca: bool = false,
+    path_len: ?u8 = null,
+    key_usage: ?u16 = null,
+    subject_alt_names: []const u8 = &.{},
+};
+
+fn parseExtensions(extensions: []const u8) Error!ParsedExtensions {
+    var parsed = ParsedExtensions{};
+    var index: usize = 0;
+    while (index < extensions.len) {
+        const extension = try next(extensions, &index);
+        if (extension.tag != 0x30) return error.InvalidTag;
+
+        var extension_index: usize = 0;
+        const oid = try next(extension.value, &extension_index);
+        if (oid.tag != 0x06) return error.InvalidTag;
+        var value = try next(extension.value, &extension_index);
+        if (value.tag == 0x01) value = try next(extension.value, &extension_index); // critical
+        if (value.tag != 0x04) return error.InvalidTag;
+
+        if (std.mem.eql(u8, oid.value, &oid_basic_constraints)) {
+            const constraints = try parseBasicConstraints(value.value);
+            parsed.is_ca = constraints.is_ca;
+            parsed.path_len = constraints.path_len;
+        } else if (std.mem.eql(u8, oid.value, &oid_key_usage)) {
+            parsed.key_usage = try parseKeyUsage(value.value);
+        } else if (std.mem.eql(u8, oid.value, &oid_subject_alt_name)) {
+            var alt_index: usize = 0;
+            const sequence = try next(value.value, &alt_index);
+            if (sequence.tag != 0x30 or alt_index != value.value.len) {
+                return error.InvalidCertificate;
+            }
+            parsed.subject_alt_names = sequence.value;
+        }
+    }
+    return parsed;
+}
+
+const BasicConstraints = struct {
+    is_ca: bool,
+    path_len: ?u8,
+};
+
+fn parseBasicConstraints(value: []const u8) Error!BasicConstraints {
+    var index: usize = 0;
+    const sequence = try next(value, &index);
+    if (sequence.tag != 0x30 or index != value.len) return error.InvalidCertificate;
+
+    var sequence_index: usize = 0;
+    var is_ca = false;
+    if (sequence_index < sequence.value.len) {
+        const first = try next(sequence.value, &sequence_index);
+        if (first.tag != 0x01 or first.value.len != 1) return error.InvalidCertificate;
+        is_ca = first.value[0] != 0;
+    }
+
+    var path_len: ?u8 = null;
+    if (sequence_index < sequence.value.len) {
+        const integer = try next(sequence.value, &sequence_index);
+        if (integer.tag != 0x02 or integer.value.len == 0 or integer.value.len > 1) {
+            return error.InvalidCertificate;
+        }
+        path_len = integer.value[0];
+        // pathLenConstraint is only meaningful for a CA.
+        if (!is_ca) return error.InvalidCertificate;
+    }
+    if (sequence_index != sequence.value.len) return error.InvalidCertificate;
+    return .{ .is_ca = is_ca, .path_len = path_len };
+}
+
+fn parseKeyUsage(value: []const u8) Error!u16 {
+    var index: usize = 0;
+    const bits = try next(value, &index);
+    if (bits.tag != 0x03 or bits.value.len < 2 or index != value.len) {
+        return error.InvalidCertificate;
+    }
+    if (bits.value[0] > 7) return error.InvalidCertificate;
+
+    var usage: u16 = 0;
+    for (bits.value[1..], 0..) |byte, byte_index| {
+        for (0..8) |offset| {
+            if ((byte & (@as(u8, 0x80) >> @intCast(offset))) == 0) continue;
+            const position = byte_index * 8 + offset;
+            if (position < 16) usage |= @as(u16, 1) << @intCast(position);
+        }
+    }
+    return usage;
+}
+
+fn dnsNameMatches(pattern: []const u8, host: []const u8) bool {
+    if (pattern.len == 0 or host.len == 0) return false;
+    if (pattern[0] == '*') {
+        if (pattern.len < 3 or pattern[1] != '.') return false;
+        const suffix = pattern[1..]; // ".example.com"
+        if (host.len <= suffix.len) return false;
+        if (!std.mem.eql(u8, host[host.len - suffix.len ..], suffix)) return false;
+        // The wildcard covers exactly one label.
+        return std.mem.indexOfScalar(u8, host[0 .. host.len - suffix.len], '.') == null;
+    }
+    return std.ascii.eqlIgnoreCase(pattern, host);
+}
+
+fn ipv4Matches(bytes: []const u8, host: []const u8) bool {
+    if (bytes.len != 4) return false;
+    var parsed: [4]u8 = undefined;
+    var parts = std.mem.splitScalar(u8, host, '.');
+    var count: usize = 0;
+    while (parts.next()) |part| {
+        if (count == 4) return false;
+        parsed[count] = std.fmt.parseInt(u8, part, 10) catch return false;
+        count += 1;
+    }
+    if (count != 4) return false;
+    return std.mem.eql(u8, &parsed, bytes);
+}
+
+/// Errors raised by `validateChain` and the revocation helpers.
+pub const ChainError = Error || error{
+    EmptyChain,
+    NotACertificateAuthority,
+    NameMismatch,
+    NotYetValid,
+    Expired,
+    UntrustedRoot,
+    BadSignature,
+    KeyUsageViolation,
+    PathLengthExceeded,
+    Revoked,
+    CrlExpired,
+    CrlNameMismatch,
+};
+
+/// Validates `chain[0]` (the leaf) against `roots`, at Unix time `now`.
+///
+/// The chain is ordered leaf to root. Every element must be valid; every
+/// issuer above the leaf must assert `basicConstraints.cA` and, when
+/// `keyUsage` is present, `keyCertSign`; `pathLenConstraint` must allow the
+/// number of CAs below it; issuer and subject common names must line up; each
+/// signature must verify. A leaf that carries `keyUsage` must allow
+/// `digitalSignature`, because DTLS uses the leaf key to sign
+/// ServerKeyExchange or CertificateVerify. The top of the chain must either be
+/// a byte-identical trusted root or be signed by one.
+pub fn validateChain(
+    chain: []const Certificate,
+    roots: []const Certificate,
+    now: i64,
+) ChainError!void {
+    if (chain.len == 0) return error.EmptyChain;
+
+    for (chain) |certificate| {
+        if (now < certificate.validity.not_before) return error.NotYetValid;
+        if (now > certificate.validity.not_after) return error.Expired;
+    }
+
+    var index: usize = 0;
+    while (index + 1 < chain.len) : (index += 1) {
+        const leaf = chain[index];
+        const issuer = chain[index + 1];
+        if (!issuer.is_ca) return error.NotACertificateAuthority;
+        if (!issuer.allows(KeyUsage.key_cert_sign)) return error.KeyUsageViolation;
+        if (issuer.path_len) |limit| {
+            // Intermediates are the CA certificates strictly between the leaf
+            // and this issuer, i.e. chain positions 1..index-1.
+            const intermediates = index;
+            if (intermediates > limit) return error.PathLengthExceeded;
+        }
+        if (!std.mem.eql(u8, leaf.issuer_common_name, issuer.common_name)) {
+            return error.NameMismatch;
+        }
+        if (!leaf.verifySignedBy(issuer)) return error.BadSignature;
+    }
+
+    if (!chain[0].allows(KeyUsage.digital_signature)) return error.KeyUsageViolation;
+
+    const top = chain[chain.len - 1];
+    for (roots) |root| {
+        if (std.mem.eql(u8, top.tbs, root.tbs)) return;
+        if (root.is_ca and
+            root.allows(KeyUsage.key_cert_sign) and
+            std.mem.eql(u8, top.issuer_common_name, root.common_name) and
+            top.verifySignedBy(root))
+        {
+            return;
+        }
+    }
+    return error.UntrustedRoot;
+}
+
+// ---------------------------------------------------------------------------
+// Certificate Revocation Lists (RFC 5280 section 5)
+// ---------------------------------------------------------------------------
+
+pub const RevokedCertificate = struct {
+    /// DER INTEGER value (no tag or length).
+    serial: []const u8,
+    revocation_time: i64,
+};
+
+pub const Crl = struct {
+    tbs: []const u8,
+    signature: []const u8,
+    issuer_common_name: []const u8,
+    this_update: i64,
+    next_update: ?i64,
+    /// Allocated by `parseCrl`; call `deinit` on the value.
+    revoked: []const RevokedCertificate,
+
+    pub fn deinit(self: *Crl, gpa: std.mem.Allocator) void {
+        if (self.revoked.len > 0) gpa.free(self.revoked);
+        self.* = undefined;
+    }
+
+    pub fn verifySignedBy(self: Crl, issuer: Certificate) bool {
+        const signature = EcdsaSignature.fromDer(self.signature) catch return false;
+        signature.verify(self.tbs, issuer.public_key) catch return false;
+        return true;
+    }
+
+    pub fn isRevoked(self: Crl, serial: []const u8) ?RevokedCertificate {
+        for (self.revoked) |entry| {
+            if (std.mem.eql(u8, entry.serial, serial)) return entry;
+        }
+        return null;
+    }
+
+    pub fn covers(self: Crl, now: i64) bool {
+        if (now < self.this_update) return false;
+        if (self.next_update) |expiry| {
+            if (now > expiry) return false;
+        }
+        return true;
+    }
+};
+
+/// Parses a DER CertificateList. Only ECDSA-SHA256 signatures are accepted,
+/// matching the certificate parser. Entry extensions are skipped.
+pub fn parseCrl(gpa: std.mem.Allocator, der: []const u8) Error!Crl {
+    var outer_index: usize = 0;
+    const outer = try next(der, &outer_index);
+    if (outer.tag != 0x30 or outer_index != der.len) return error.InvalidTag;
+
+    var index: usize = 0;
+    const tbs = try next(outer.value, &index);
+    if (tbs.tag != 0x30) return error.InvalidTag;
+    const signature_algorithm = try next(outer.value, &index);
+    if (signature_algorithm.tag != 0x30) return error.InvalidTag;
+    const signature_bits = try next(outer.value, &index);
+    if (signature_bits.tag != 0x03) return error.InvalidTag;
+    if (index != outer.value.len) return error.InvalidLength;
+    if (!isSingleOid(signature_algorithm.value, &oid_ecdsa_sha256)) {
+        return error.UnsupportedAlgorithm;
+    }
+    if (signature_bits.value.len < 2 or signature_bits.value[0] != 0) {
+        return error.InvalidCertificate;
+    }
+
+    var tbs_index: usize = 0;
+    // version INTEGER OPTIONAL (v2 is 1)
+    if (tbs.value.len > 0 and tbs.value[0] == 0x02) _ = try next(tbs.value, &tbs_index);
+    const inner_algorithm = try next(tbs.value, &tbs_index);
+    if (inner_algorithm.tag != 0x30) return error.InvalidTag;
+    const issuer = try next(tbs.value, &tbs_index);
+    if (issuer.tag != 0x30) return error.InvalidTag;
+    const this_update = try next(tbs.value, &tbs_index);
+    const this_update_time = try parseTime(this_update.tag, this_update.value);
+
+    var next_update: ?i64 = null;
+    if (tbs_index < tbs.value.len and
+        (tbs.value[tbs_index] == 0x17 or tbs.value[tbs_index] == 0x18))
+    {
+        const update = try next(tbs.value, &tbs_index);
+        next_update = try parseTime(update.tag, update.value);
+    }
+
+    var revoked: []const RevokedCertificate = &.{};
+    if (tbs_index < tbs.value.len and tbs.value[tbs_index] == 0x30) {
+        const list = try next(tbs.value, &tbs_index);
+
+        var count: usize = 0;
+        var scan: usize = 0;
+        while (scan < list.value.len) : (count += 1) {
+            const entry = try next(list.value, &scan);
+            if (entry.tag != 0x30) return error.InvalidTag;
+        }
+
+        const entries = try gpa.alloc(RevokedCertificate, count);
+        errdefer gpa.free(entries);
+
+        var entry_index: usize = 0;
+        var position: usize = 0;
+        while (entry_index < list.value.len) : (position += 1) {
+            const entry = try next(list.value, &entry_index);
+            var inner: usize = 0;
+            const serial = try next(entry.value, &inner);
+            if (serial.tag != 0x02) return error.InvalidTag;
+            const date = try next(entry.value, &inner);
+            entries[position] = .{
+                .serial = serial.value,
+                .revocation_time = try parseTime(date.tag, date.value),
+            };
+        }
+        revoked = entries;
+    }
+
+    // crlExtensions [0] EXPLICIT is optional and ignored.
+    if (tbs_index < tbs.value.len) {
+        const extra = try next(tbs.value, &tbs_index);
+        if (extra.tag != 0xA0) return error.InvalidCertificate;
+    }
+    if (tbs_index != tbs.value.len) return error.InvalidLength;
+
+    return .{
+        .tbs = tbs.raw,
+        .signature = signature_bits.value[1..],
+        .issuer_common_name = try findCommonName(issuer.value),
+        .this_update = this_update_time,
+        .next_update = next_update,
+        .revoked = revoked,
+    };
+}
+
+/// Runs `validateChain` and then checks every chain element against `crl`.
+/// The CRL must be signed by a certificate in the chain, be current at `now`,
+/// and not list any of the chain's serials.
+pub fn validateChainWithCrl(
+    chain: []const Certificate,
+    roots: []const Certificate,
+    now: i64,
+    crl: Crl,
+) ChainError!void {
+    try validateChain(chain, roots, now);
+
+    const issuer = findByCommonName(chain, crl.issuer_common_name) orelse
+        findByCommonName(roots, crl.issuer_common_name) orelse
+        return error.CrlNameMismatch;
+    if (!crl.verifySignedBy(issuer)) return error.BadSignature;
+    if (!crl.covers(now)) return error.CrlExpired;
+
+    for (chain) |certificate| {
+        if (!std.mem.eql(u8, certificate.issuer_common_name, crl.issuer_common_name)) {
+            continue;
+        }
+        if (crl.isRevoked(certificate.serial) != null) return error.Revoked;
+    }
+}
+
+fn findByCommonName(chain: []const Certificate, common_name: []const u8) ?Certificate {
+    for (chain) |certificate| {
+        if (std.mem.eql(u8, certificate.common_name, common_name)) return certificate;
+    }
+    return null;
+}
+
+// ---------------------------------------------------------------------------
+// Builder
+// ---------------------------------------------------------------------------
+
+fn encodeLength(length: usize, buffer: *[4]u8) usize {
+    if (length < 0x80) {
+        buffer[0] = @intCast(length);
+        return 1;
+    }
+
+    var bytes: usize = 0;
+    var value = length;
+    while (value != 0) : (value >>= 8) bytes += 1;
+
+    buffer[0] = 0x80 | @as(u8, @intCast(bytes));
+    var index: usize = 0;
+    while (index < bytes) : (index += 1) {
+        buffer[1 + index] = @truncate(length >> @intCast(8 * (bytes - 1 - index)));
+    }
+    return 1 + bytes;
+}
+
+fn appendTlv(
+    gpa: std.mem.Allocator,
+    list: *std.ArrayList(u8),
+    tag: u8,
+    value: []const u8,
+) std.mem.Allocator.Error!void {
+    try list.append(gpa, tag);
+    var length_buffer: [4]u8 = undefined;
+    const length_bytes = encodeLength(value.len, &length_buffer);
+    try list.appendSlice(gpa, length_buffer[0..length_bytes]);
+    try list.appendSlice(gpa, value);
+}
+
+fn encodeTlv(
+    gpa: std.mem.Allocator,
+    tag: u8,
+    value: []const u8,
+) std.mem.Allocator.Error![]u8 {
+    var length_buffer: [4]u8 = undefined;
+    const length_bytes = encodeLength(value.len, &length_buffer);
+
+    const out = try gpa.alloc(u8, 1 + length_bytes + value.len);
+    out[0] = tag;
+    @memcpy(out[1..][0..length_bytes], length_buffer[0..length_bytes]);
+    @memcpy(out[1 + length_bytes ..], value);
+    return out;
+}
+
+fn appendName(
+    gpa: std.mem.Allocator,
+    list: *std.ArrayList(u8),
+    common_name: []const u8,
+) std.mem.Allocator.Error!void {
+    var atv: std.ArrayList(u8) = .empty;
+    defer atv.deinit(gpa);
+    try appendTlv(gpa, &atv, 0x06, &oid_common_name);
+    try appendTlv(gpa, &atv, 0x0C, common_name); // UTF8String
+
+    // AttributeTypeAndValue is a SEQUENCE, and the RDN is a SET of those.
+    var atv_sequence: std.ArrayList(u8) = .empty;
+    defer atv_sequence.deinit(gpa);
+    try appendTlv(gpa, &atv_sequence, 0x30, atv.items);
+
+    var rdn: std.ArrayList(u8) = .empty;
+    defer rdn.deinit(gpa);
+    try appendTlv(gpa, &rdn, 0x31, atv_sequence.items);
+
+    try appendTlv(gpa, list, 0x30, rdn.items); // RDNSequence
+}
+
+pub const SignedOptions = struct {
+    issuer_common_name: []const u8,
+    subject_common_name: []const u8,
+    /// DER INTEGER value without tag/length.
+    serial: []const u8,
+    /// UTCTime strings such as `"250101000000Z"`.
+    not_before: []const u8,
+    not_after: []const u8,
+    /// Adds `basicConstraints` with `cA` TRUE and marks it critical.
+    is_ca: bool = false,
+    /// Adds `basicConstraints.pathLenConstraint`. Requires `is_ca`.
+    path_len: ?u8 = null,
+    /// Adds a critical `keyUsage` extension (see `KeyUsage`).
+    key_usage: ?u16 = null,
+    /// Adds `subjectAltName` dNSName entries (non-critical).
+    dns_names: []const []const u8 = &.{},
+};
+
+/// Builds a minimal self-signed v3 certificate for a P-256 key.
+pub fn buildSelfSignedP256(
+    gpa: std.mem.Allocator,
+    key_pair: EcdsaKeyPair,
+    common_name: []const u8,
+    serial: []const u8,
+    not_before: []const u8,
+    not_after: []const u8,
+) Error![]u8 {
+    return buildSignedP256(gpa, key_pair, key_pair, .{
+        .issuer_common_name = common_name,
+        .subject_common_name = common_name,
+        .serial = serial,
+        .not_before = not_before,
+        .not_after = not_after,
+    });
+}
+
+/// Builds a v3 certificate for `subject_key`, signed by `issuer_key`.
+/// `is_ca` adds the `basicConstraints` extension so the result can sign other
+/// certificates.
+pub fn buildSignedP256(
+    gpa: std.mem.Allocator,
+    subject_key: EcdsaKeyPair,
+    issuer_key: EcdsaKeyPair,
+    options: SignedOptions,
+) Error![]u8 {
+    const public_key = subject_key.public_key.toUncompressedSec1();
+
+    var tbs: std.ArrayList(u8) = .empty;
+    defer tbs.deinit(gpa);
+
+    // version [0] EXPLICIT INTEGER 2 (v3)
+    try appendTlv(gpa, &tbs, 0xA0, &[_]u8{ 0x02, 0x01, 0x02 });
+    try appendTlv(gpa, &tbs, 0x02, options.serial);
+    try tbs.appendSlice(gpa, &sig_alg_der);
+    try appendName(gpa, &tbs, options.issuer_common_name);
+
+    var validity: std.ArrayList(u8) = .empty;
+    defer validity.deinit(gpa);
+    try appendTlv(gpa, &validity, 0x17, options.not_before);
+    try appendTlv(gpa, &validity, 0x17, options.not_after);
+    try appendTlv(gpa, &tbs, 0x30, validity.items);
+
+    try appendName(gpa, &tbs, options.subject_common_name);
+
+    var algorithm: std.ArrayList(u8) = .empty;
+    defer algorithm.deinit(gpa);
+    try appendTlv(gpa, &algorithm, 0x06, &oid_ec_public_key);
+    try appendTlv(gpa, &algorithm, 0x06, &oid_prime256v1);
+
+    var key_bits: std.ArrayList(u8) = .empty;
+    defer key_bits.deinit(gpa);
+    try key_bits.append(gpa, 0);
+    try key_bits.appendSlice(gpa, &public_key);
+
+    var spki: std.ArrayList(u8) = .empty;
+    defer spki.deinit(gpa);
+    try appendTlv(gpa, &spki, 0x30, algorithm.items);
+    try appendTlv(gpa, &spki, 0x03, key_bits.items);
+    try appendTlv(gpa, &tbs, 0x30, spki.items);
+
+    if (options.is_ca or options.key_usage != null or options.dns_names.len > 0) {
+        try appendExtensions(gpa, &tbs, options);
+    }
+
+    const tbs_der = try encodeTlv(gpa, 0x30, tbs.items);
+    defer gpa.free(tbs_der);
+
+    const signature = issuer_key.sign(tbs_der, null) catch return error.InvalidCertificate;
+    var signature_buffer: [EcdsaSignature.der_encoded_length_max]u8 = undefined;
+    const signature_der = signature.toDer(&signature_buffer);
+
+    var signature_bits: std.ArrayList(u8) = .empty;
+    defer signature_bits.deinit(gpa);
+    try signature_bits.append(gpa, 0);
+    try signature_bits.appendSlice(gpa, signature_der);
+
+    var body: std.ArrayList(u8) = .empty;
+    defer body.deinit(gpa);
+    try body.appendSlice(gpa, tbs_der);
+    try body.appendSlice(gpa, &sig_alg_der);
+    try appendTlv(gpa, &body, 0x03, signature_bits.items);
+
+    return encodeTlv(gpa, 0x30, body.items);
+}
+
+fn appendExtensions(
+    gpa: std.mem.Allocator,
+    tbs: *std.ArrayList(u8),
+    options: SignedOptions,
+) Error!void {
+    var list: std.ArrayList(u8) = .empty;
+    defer list.deinit(gpa);
+
+    if (options.is_ca) {
+        var constraints: std.ArrayList(u8) = .empty;
+        defer constraints.deinit(gpa);
+        try appendTlv(gpa, &constraints, 0x01, &[_]u8{0xFF}); // cA TRUE
+        if (options.path_len) |limit| {
+            var encoded: [2]u8 = undefined;
+            const integer = if (limit < 0x80) blk: {
+                encoded[0] = limit;
+                break :blk encoded[0..1];
+            } else blk: {
+                encoded[0] = 0;
+                encoded[1] = limit;
+                break :blk encoded[0..2];
+            };
+            try appendTlv(gpa, &constraints, 0x02, integer);
+        }
+        const constraints_der = try encodeTlv(gpa, 0x30, constraints.items);
+        defer gpa.free(constraints_der);
+        try appendExtension(gpa, &list, &oid_basic_constraints, true, constraints_der);
+    } else if (options.path_len != null) {
+        // Refuse to emit a pathLenConstraint without cA.
+        return error.InvalidCertificate;
+    }
+
+    if (options.key_usage) |usage| {
+        if (usage == 0) return error.InvalidCertificate;
+        const usage_der = try encodeKeyUsage(gpa, usage);
+        defer gpa.free(usage_der);
+        try appendExtension(gpa, &list, &oid_key_usage, true, usage_der);
+    }
+
+    if (options.dns_names.len > 0) {
+        var names: std.ArrayList(u8) = .empty;
+        defer names.deinit(gpa);
+        for (options.dns_names) |name| {
+            try appendTlv(gpa, &names, 0x82, name); // dNSName [2] IA5String
+        }
+        const names_der = try encodeTlv(gpa, 0x30, names.items);
+        defer gpa.free(names_der);
+        try appendExtension(gpa, &list, &oid_subject_alt_name, false, names_der);
+    }
+
+    if (list.items.len == 0) return;
+
+    const sequence_der = try encodeTlv(gpa, 0x30, list.items);
+    defer gpa.free(sequence_der);
+    try appendTlv(gpa, tbs, 0xA3, sequence_der);
+}
+
+fn appendExtension(
+    gpa: std.mem.Allocator,
+    list: *std.ArrayList(u8),
+    oid: []const u8,
+    critical: bool,
+    value_der: []const u8,
+) std.mem.Allocator.Error!void {
+    var extension: std.ArrayList(u8) = .empty;
+    defer extension.deinit(gpa);
+    try appendTlv(gpa, &extension, 0x06, oid);
+    if (critical) try appendTlv(gpa, &extension, 0x01, &[_]u8{0xFF});
+    try appendTlv(gpa, &extension, 0x04, value_der);
+
+    const extension_der = try encodeTlv(gpa, 0x30, extension.items);
+    defer gpa.free(extension_der);
+    try list.appendSlice(gpa, extension_der);
+}
+
+fn encodeKeyUsage(gpa: std.mem.Allocator, usage: u16) std.mem.Allocator.Error![]u8 {
+    var highest: usize = 0;
+    var bit: usize = 0;
+    while (bit < 9) : (bit += 1) {
+        if ((usage & (@as(u16, 1) << @intCast(bit))) != 0) highest = bit;
+    }
+    const byte_count = highest / 8 + 1;
+
+    var content: [3]u8 = undefined;
+    content[0] = @intCast(byte_count * 8 - (highest + 1));
+    var byte_index: usize = 0;
+    while (byte_index < byte_count) : (byte_index += 1) {
+        var value: u8 = 0;
+        var offset: usize = 0;
+        while (offset < 8) : (offset += 1) {
+            const position = byte_index * 8 + offset;
+            if (position < 9 and (usage & (@as(u16, 1) << @intCast(position))) != 0) {
+                value |= @as(u8, 0x80) >> @intCast(offset);
+            }
+        }
+        content[1 + byte_index] = value;
+    }
+
+    return encodeTlv(gpa, 0x03, content[0 .. 1 + byte_count]);
+}
+
+pub const CrlEntry = struct {
+    /// DER INTEGER value (no tag or length).
+    serial: []const u8,
+    /// UTCTime string such as `"250501000000Z"`.
+    revocation_time: []const u8,
+};
+
+/// Builds a v2 CRL signed by `issuer_key`. `this_update` and `next_update`
+/// are UTCTime strings; entry extensions and CRL extensions are not emitted.
+pub fn buildCrl(
+    gpa: std.mem.Allocator,
+    issuer_key: EcdsaKeyPair,
+    issuer_common_name: []const u8,
+    this_update: []const u8,
+    next_update: []const u8,
+    entries: []const CrlEntry,
+) Error![]u8 {
+    var tbs: std.ArrayList(u8) = .empty;
+    defer tbs.deinit(gpa);
+
+    try appendTlv(gpa, &tbs, 0x02, &[_]u8{0x01}); // v2
+    try tbs.appendSlice(gpa, &sig_alg_der);
+    try appendName(gpa, &tbs, issuer_common_name);
+    try appendTlv(gpa, &tbs, 0x17, this_update);
+    try appendTlv(gpa, &tbs, 0x17, next_update);
+
+    if (entries.len > 0) {
+        var list: std.ArrayList(u8) = .empty;
+        defer list.deinit(gpa);
+        for (entries) |entry| {
+            var one: std.ArrayList(u8) = .empty;
+            defer one.deinit(gpa);
+            try appendTlv(gpa, &one, 0x02, entry.serial);
+            try appendTlv(gpa, &one, 0x17, entry.revocation_time);
+            const entry_der = try encodeTlv(gpa, 0x30, one.items);
+            defer gpa.free(entry_der);
+            try list.appendSlice(gpa, entry_der);
+        }
+        try appendTlv(gpa, &tbs, 0x30, list.items);
+    }
+
+    const tbs_der = try encodeTlv(gpa, 0x30, tbs.items);
+    defer gpa.free(tbs_der);
+
+    const signature = issuer_key.sign(tbs_der, null) catch return error.InvalidCertificate;
+    var signature_buffer: [EcdsaSignature.der_encoded_length_max]u8 = undefined;
+    const signature_der = signature.toDer(&signature_buffer);
+
+    var signature_bits: std.ArrayList(u8) = .empty;
+    defer signature_bits.deinit(gpa);
+    try signature_bits.append(gpa, 0);
+    try signature_bits.appendSlice(gpa, signature_der);
+
+    var body: std.ArrayList(u8) = .empty;
+    defer body.deinit(gpa);
+    try body.appendSlice(gpa, tbs_der);
+    try body.appendSlice(gpa, &sig_alg_der);
+    try appendTlv(gpa, &body, 0x03, signature_bits.items);
+
+    return encodeTlv(gpa, 0x30, body.items);
+}
+
+// ---------------------------------------------------------------------------
+// Tests
+// ---------------------------------------------------------------------------
+
+fn testKeyPair(io: std.Io) EcdsaKeyPair {
+    return EcdsaKeyPair.generate(io);
+}
+
+test "self-signed certificate round trips and verifies" {
+    const gpa = std.testing.allocator;
+    var threaded: std.Io.Threaded = .init(gpa, .{});
+    defer threaded.deinit();
+    const io = threaded.io();
+
+    const key_pair = testKeyPair(io);
+    const der = try buildSelfSignedP256(
+        gpa,
+        key_pair,
+        "rtc-zig",
+        &[_]u8{0x01},
+        "250101000000Z",
+        "350101000000Z",
+    );
+    defer gpa.free(der);
+
+    const certificate = try parse(der);
+    try std.testing.expectEqualStrings("rtc-zig", certificate.common_name);
+    const expected_sec1 = key_pair.public_key.toUncompressedSec1();
+    const actual_sec1 = certificate.public_key.toUncompressedSec1();
+    try std.testing.expectEqualSlices(u8, &expected_sec1, &actual_sec1);
+    try std.testing.expect(certificate.verify());
+}
+
+test "certificate verification rejects tampering" {
+    const gpa = std.testing.allocator;
+    var threaded: std.Io.Threaded = .init(gpa, .{});
+    defer threaded.deinit();
+    const io = threaded.io();
+
+    const key_pair = testKeyPair(io);
+    const der = try buildSelfSignedP256(
+        gpa,
+        key_pair,
+        "rtc-zig",
+        &[_]u8{0x02},
+        "250101000000Z",
+        "350101000000Z",
+    );
+    defer gpa.free(der);
+
+    // Flip a byte inside the subject CN: DER stays parseable, the signature
+    // no longer matches the TBS.
+    const tampered = try gpa.dupe(u8, der);
+    defer gpa.free(tampered);
+    const position = std.mem.indexOf(u8, tampered, "rtc-zig").?;
+    tampered[position] ^= 0x01;
+    const bad = try parse(tampered);
+    try std.testing.expect(!bad.verify());
+
+    // Corrupt only the signature: the public key still parses.
+    const signature_tampered = try gpa.dupe(u8, der);
+    defer gpa.free(signature_tampered);
+    signature_tampered[der.len - 1] ^= 0x01;
+    const bad_signature = try parse(signature_tampered);
+    try std.testing.expect(!bad_signature.verify());
+}
+
+test "certificate parsing rejects bad DER" {
+    try std.testing.expectError(error.Truncated, parse(&[_]u8{ 0x30, 0x05, 0x30 }));
+    try std.testing.expectError(error.InvalidTag, parse(&[_]u8{ 0x31, 0x00 }));
+    try std.testing.expectError(error.InvalidLength, parse(&[_]u8{ 0x30, 0x80 }));
+}
+
+test "certificate times parse to unix seconds" {
+    try std.testing.expectEqual(@as(i64, 1735689600), try parseTime(0x17, "250101000000Z"));
+    try std.testing.expectEqual(@as(i64, 1735689600), try parseTime(0x18, "20250101000000Z"));
+    try std.testing.expectEqual(@as(i64, 946684800), try parseTime(0x17, "000101000000Z"));
+    try std.testing.expectError(error.InvalidCertificate, parseTime(0x17, "250101000000"));
+    try std.testing.expectError(error.InvalidCertificate, parseTime(0x17, "251301000000Z"));
+}
+
+test "chain validation links a leaf to a trusted root" {
+    const gpa = std.testing.allocator;
+    var threaded: std.Io.Threaded = .init(gpa, .{});
+    defer threaded.deinit();
+    const io = threaded.io();
+
+    const root_key = EcdsaKeyPair.generate(io);
+    const leaf_key = EcdsaKeyPair.generate(io);
+
+    const root_der = try buildSignedP256(gpa, root_key, root_key, .{
+        .issuer_common_name = "rtc-zig root",
+        .subject_common_name = "rtc-zig root",
+        .serial = &[_]u8{0x10},
+        .not_before = "200101000000Z",
+        .not_after = "400101000000Z",
+        .is_ca = true,
+    });
+    defer gpa.free(root_der);
+
+    const leaf_der = try buildSignedP256(gpa, leaf_key, root_key, .{
+        .issuer_common_name = "rtc-zig root",
+        .subject_common_name = "rtc-zig leaf",
+        .serial = &[_]u8{0x11},
+        .not_before = "250101000000Z",
+        .not_after = "300101000000Z",
+    });
+    defer gpa.free(leaf_der);
+
+    const root = try parse(root_der);
+    const leaf = try parse(leaf_der);
+    try std.testing.expect(root.is_ca);
+    try std.testing.expect(!leaf.is_ca);
+    try std.testing.expectEqualStrings("rtc-zig leaf", leaf.common_name);
+    try std.testing.expectEqualStrings("rtc-zig root", leaf.issuer_common_name);
+    try std.testing.expectEqualSlices(u8, &[_]u8{0x11}, leaf.serial);
+    try std.testing.expect(leaf.verifySignedBy(root));
+    try std.testing.expect(root.verify());
+
+    const now = try parseTime(0x17, "250601000000Z");
+    try std.testing.expect(leaf.validAt(now));
+
+    try validateChain(&[_]Certificate{leaf}, &[_]Certificate{root}, now);
+    try validateChain(&[_]Certificate{ leaf, root }, &[_]Certificate{root}, now);
+
+    // An empty chain and an unknown root are both rejected.
+    try std.testing.expectError(error.EmptyChain, validateChain(&[_]Certificate{}, &[_]Certificate{root}, now));
+    try std.testing.expectError(error.UntrustedRoot, validateChain(&[_]Certificate{leaf}, &[_]Certificate{}, now));
+}
+
+test "chain validation rejects expiry, mismatch, non-CA and tampering" {
+    const gpa = std.testing.allocator;
+    var threaded: std.Io.Threaded = .init(gpa, .{});
+    defer threaded.deinit();
+    const io = threaded.io();
+
+    const root_key = EcdsaKeyPair.generate(io);
+    const leaf_key = EcdsaKeyPair.generate(io);
+    const now = try parseTime(0x17, "250601000000Z");
+
+    const root_der = try buildSignedP256(gpa, root_key, root_key, .{
+        .issuer_common_name = "root",
+        .subject_common_name = "root",
+        .serial = &[_]u8{0x20},
+        .not_before = "200101000000Z",
+        .not_after = "400101000000Z",
+        .is_ca = true,
+    });
+    defer gpa.free(root_der);
+    const root = try parse(root_der);
+
+    // Expired leaf.
+    const expired_der = try buildSignedP256(gpa, leaf_key, root_key, .{
+        .issuer_common_name = "root",
+        .subject_common_name = "leaf",
+        .serial = &[_]u8{0x21},
+        .not_before = "230101000000Z",
+        .not_after = "240101000000Z",
+    });
+    defer gpa.free(expired_der);
+    try std.testing.expectError(
+        error.Expired,
+        validateChain(&[_]Certificate{try parse(expired_der)}, &[_]Certificate{root}, now),
+    );
+
+    // Issuer CN does not match the CA's subject CN.
+    const misnamed_der = try buildSignedP256(gpa, leaf_key, root_key, .{
+        .issuer_common_name = "someone else",
+        .subject_common_name = "leaf",
+        .serial = &[_]u8{0x22},
+        .not_before = "250101000000Z",
+        .not_after = "300101000000Z",
+    });
+    defer gpa.free(misnamed_der);
+    const misnamed = try parse(misnamed_der);
+    try std.testing.expectError(
+        error.NameMismatch,
+        validateChain(&[_]Certificate{ misnamed, root }, &[_]Certificate{root}, now),
+    );
+
+    // A certificate without basicConstraints cannot act as an issuer.
+    const not_ca_der = try buildSignedP256(gpa, root_key, root_key, .{
+        .issuer_common_name = "root",
+        .subject_common_name = "impostor",
+        .serial = &[_]u8{0x23},
+        .not_before = "250101000000Z",
+        .not_after = "300101000000Z",
+    });
+    defer gpa.free(not_ca_der);
+    const impostor_der = try buildSignedP256(gpa, leaf_key, root_key, .{
+        .issuer_common_name = "impostor",
+        .subject_common_name = "leaf",
+        .serial = &[_]u8{0x24},
+        .not_before = "250101000000Z",
+        .not_after = "300101000000Z",
+    });
+    defer gpa.free(impostor_der);
+    try std.testing.expectError(
+        error.NotACertificateAuthority,
+        validateChain(&[_]Certificate{ try parse(impostor_der), try parse(not_ca_der) }, &[_]Certificate{root}, now),
+    );
+
+    // Corrupt the leaf signature.
+    const good_der = try buildSignedP256(gpa, leaf_key, root_key, .{
+        .issuer_common_name = "root",
+        .subject_common_name = "leaf",
+        .serial = &[_]u8{0x25},
+        .not_before = "250101000000Z",
+        .not_after = "300101000000Z",
+    });
+    defer gpa.free(good_der);
+    const tampered = try gpa.dupe(u8, good_der);
+    defer gpa.free(tampered);
+    tampered[good_der.len - 1] ^= 0x01;
+    try std.testing.expectError(
+        error.BadSignature,
+        validateChain(&[_]Certificate{ try parse(tampered), root }, &[_]Certificate{root}, now),
+    );
+}
+
+test "keyUsage, pathLen and subjectAltName round trip" {
+    const gpa = std.testing.allocator;
+    var threaded: std.Io.Threaded = .init(gpa, .{});
+    defer threaded.deinit();
+    const io = threaded.io();
+
+    const key_pair = EcdsaKeyPair.generate(io);
+    const ca_usage = KeyUsage.key_cert_sign | KeyUsage.crl_sign;
+    const root_der = try buildSignedP256(gpa, key_pair, key_pair, .{
+        .issuer_common_name = "root",
+        .subject_common_name = "root",
+        .serial = &[_]u8{0x41},
+        .not_before = "250101000000Z",
+        .not_after = "350101000000Z",
+        .is_ca = true,
+        .path_len = 1,
+        .key_usage = ca_usage,
+    });
+    defer gpa.free(root_der);
+
+    const root = try parse(root_der);
+    try std.testing.expect(root.is_ca);
+    try std.testing.expectEqual(@as(?u8, 1), root.path_len);
+    try std.testing.expectEqual(@as(?u16, ca_usage), root.key_usage);
+    try std.testing.expect(root.allows(KeyUsage.key_cert_sign));
+    try std.testing.expect(root.allows(KeyUsage.crl_sign));
+    try std.testing.expect(!root.allows(KeyUsage.digital_signature));
+
+    const names = [_][]const u8{ "rtc-zig.test", "*.example.com", "192.0.2.7" };
+    const leaf_der = try buildSignedP256(gpa, EcdsaKeyPair.generate(io), key_pair, .{
+        .issuer_common_name = "root",
+        .subject_common_name = "leaf",
+        .serial = &[_]u8{0x42},
+        .not_before = "250401000000Z",
+        .not_after = "250801000000Z",
+        .key_usage = KeyUsage.digital_signature,
+        .dns_names = &names,
+    });
+    defer gpa.free(leaf_der);
+
+    const leaf = try parse(leaf_der);
+    try std.testing.expectEqual(@as(?u16, KeyUsage.digital_signature), leaf.key_usage);
+    try std.testing.expect(leaf.allows(KeyUsage.digital_signature));
+    try std.testing.expect(!leaf.allows(KeyUsage.key_cert_sign));
+
+    try std.testing.expect(leaf.matchesHost("rtc-zig.test"));
+    try std.testing.expect(leaf.matchesHost("RTC-ZIG.TEST"));
+    try std.testing.expect(leaf.matchesHost("a.example.com"));
+    try std.testing.expect(!leaf.matchesHost("a.b.example.com"));
+    try std.testing.expect(!leaf.matchesHost("example.com"));
+    try std.testing.expect(leaf.matchesHost("192.0.2.7"));
+    try std.testing.expect(!leaf.matchesHost("192.0.2.8"));
+}
+
+test "chain validation enforces keyUsage and pathLen" {
+    const gpa = std.testing.allocator;
+    var threaded: std.Io.Threaded = .init(gpa, .{});
+    defer threaded.deinit();
+    const io = threaded.io();
+
+    const now = try parseTime(0x17, "250601000000Z");
+    const root_key = EcdsaKeyPair.generate(io);
+    const ca_key = EcdsaKeyPair.generate(io);
+    const leaf_key = EcdsaKeyPair.generate(io);
+
+    const root_der = try buildSignedP256(gpa, root_key, root_key, .{
+        .issuer_common_name = "root",
+        .subject_common_name = "root",
+        .serial = &[_]u8{0x51},
+        .not_before = "200101000000Z",
+        .not_after = "400101000000Z",
+        .is_ca = true,
+        .path_len = 1,
+        .key_usage = KeyUsage.key_cert_sign,
+    });
+    defer gpa.free(root_der);
+    const root = try parse(root_der);
+
+    // A CA with pathLen 0 may have no intermediate CA below it.
+    const ca_der = try buildSignedP256(gpa, ca_key, root_key, .{
+        .issuer_common_name = "root",
+        .subject_common_name = "intermediate",
+        .serial = &[_]u8{0x52},
+        .not_before = "250101000000Z",
+        .not_after = "300101000000Z",
+        .is_ca = true,
+        .path_len = 0,
+        .key_usage = KeyUsage.key_cert_sign,
+    });
+    defer gpa.free(ca_der);
+    const intermediate = try parse(ca_der);
+
+    const leaf_der = try buildSignedP256(gpa, leaf_key, ca_key, .{
+        .issuer_common_name = "intermediate",
+        .subject_common_name = "leaf",
+        .serial = &[_]u8{0x53},
+        .not_before = "250401000000Z",
+        .not_after = "250801000000Z",
+    });
+    defer gpa.free(leaf_der);
+    const leaf = try parse(leaf_der);
+
+    var good_chain = [_]Certificate{ leaf, intermediate, root };
+    try validateChain(good_chain[0..], &[_]Certificate{root}, now);
+
+    // One more CA below the pathLen 0 issuer exceeds the limit.
+    const deeper_der = try buildSignedP256(gpa, ca_key, ca_key, .{
+        .issuer_common_name = "intermediate",
+        .subject_common_name = "deeper",
+        .serial = &[_]u8{0x54},
+        .not_before = "250101000000Z",
+        .not_after = "300101000000Z",
+        .is_ca = true,
+    });
+    defer gpa.free(deeper_der);
+    const deeper_leaf_der = try buildSignedP256(gpa, leaf_key, ca_key, .{
+        .issuer_common_name = "deeper",
+        .subject_common_name = "leaf2",
+        .serial = &[_]u8{0x55},
+        .not_before = "250101000000Z",
+        .not_after = "300101000000Z",
+    });
+    defer gpa.free(deeper_leaf_der);
+    var deep_chain = [_]Certificate{
+        try parse(deeper_leaf_der),
+        try parse(deeper_der),
+        intermediate,
+        root,
+    };
+    try std.testing.expectError(
+        error.PathLengthExceeded,
+        validateChain(deep_chain[0..], &[_]Certificate{root}, now),
+    );
+
+    // A CA whose keyUsage lacks keyCertSign cannot issue.
+    const bad_ca_der = try buildSignedP256(gpa, ca_key, root_key, .{
+        .issuer_common_name = "root",
+        .subject_common_name = "bad",
+        .serial = &[_]u8{0x56},
+        .not_before = "250101000000Z",
+        .not_after = "300101000000Z",
+        .is_ca = true,
+        .key_usage = KeyUsage.crl_sign,
+    });
+    defer gpa.free(bad_ca_der);
+    const bad_leaf_der = try buildSignedP256(gpa, leaf_key, ca_key, .{
+        .issuer_common_name = "bad",
+        .subject_common_name = "bad leaf",
+        .serial = &[_]u8{0x57},
+        .not_before = "250101000000Z",
+        .not_after = "300101000000Z",
+    });
+    defer gpa.free(bad_leaf_der);
+    var bad_chain = [_]Certificate{ try parse(bad_leaf_der), try parse(bad_ca_der) };
+    try std.testing.expectError(
+        error.KeyUsageViolation,
+        validateChain(bad_chain[0..], &[_]Certificate{root}, now),
+    );
+
+    // A leaf that only allows key encipherment cannot sign a handshake.
+    const enc_leaf_der = try buildSignedP256(gpa, leaf_key, ca_key, .{
+        .issuer_common_name = "intermediate",
+        .subject_common_name = "enc leaf",
+        .serial = &[_]u8{0x58},
+        .not_before = "250101000000Z",
+        .not_after = "300101000000Z",
+        .key_usage = KeyUsage.key_encipherment,
+    });
+    defer gpa.free(enc_leaf_der);
+    var enc_chain = [_]Certificate{ try parse(enc_leaf_der), intermediate, root };
+    try std.testing.expectError(
+        error.KeyUsageViolation,
+        validateChain(enc_chain[0..], &[_]Certificate{root}, now),
+    );
+}
+
+test "CRL validation rejects a revoked serial" {
+    const gpa = std.testing.allocator;
+    var threaded: std.Io.Threaded = .init(gpa, .{});
+    defer threaded.deinit();
+    const io = threaded.io();
+
+    const now = try parseTime(0x17, "250601000000Z");
+    const root_key = EcdsaKeyPair.generate(io);
+    const leaf_key = EcdsaKeyPair.generate(io);
+
+    const root_der = try buildSignedP256(gpa, root_key, root_key, .{
+        .issuer_common_name = "root",
+        .subject_common_name = "root",
+        .serial = &[_]u8{0x61},
+        .not_before = "200101000000Z",
+        .not_after = "400101000000Z",
+        .is_ca = true,
+        .key_usage = KeyUsage.key_cert_sign | KeyUsage.crl_sign,
+    });
+    defer gpa.free(root_der);
+    const root = try parse(root_der);
+
+    const revoked_der = try buildSignedP256(gpa, leaf_key, root_key, .{
+        .issuer_common_name = "root",
+        .subject_common_name = "revoked",
+        .serial = &[_]u8{0x62},
+        .not_before = "250401000000Z",
+        .not_after = "250801000000Z",
+    });
+    defer gpa.free(revoked_der);
+    const revoked_leaf = try parse(revoked_der);
+
+    const good_der = try buildSignedP256(gpa, EcdsaKeyPair.generate(io), root_key, .{
+        .issuer_common_name = "root",
+        .subject_common_name = "good",
+        .serial = &[_]u8{0x63},
+        .not_before = "250401000000Z",
+        .not_after = "250801000000Z",
+    });
+    defer gpa.free(good_der);
+    const good_leaf = try parse(good_der);
+
+    const entries = [_]CrlEntry{
+        .{ .serial = &[_]u8{0x62}, .revocation_time = "250501000000Z" },
+    };
+    const crl_der = try buildCrl(
+        gpa,
+        root_key,
+        "root",
+        "250501000000Z",
+        "250701000000Z",
+        &entries,
+    );
+    defer gpa.free(crl_der);
+
+    var crl = try parseCrl(gpa, crl_der);
+    defer crl.deinit(gpa);
+    try std.testing.expectEqualStrings("root", crl.issuer_common_name);
+    try std.testing.expectEqual(@as(usize, 1), crl.revoked.len);
+    try std.testing.expect(crl.covers(now));
+    try std.testing.expect(crl.isRevoked(&[_]u8{0x62}) != null);
+    try std.testing.expect(crl.isRevoked(&[_]u8{0x63}) == null);
+
+    try std.testing.expectError(
+        error.Revoked,
+        validateChainWithCrl(&[_]Certificate{revoked_leaf}, &[_]Certificate{root}, now, crl),
+    );
+    try validateChainWithCrl(&[_]Certificate{good_leaf}, &[_]Certificate{root}, now, crl);
+
+    // An expired CRL is not usable.
+    const stale_der = try buildCrl(
+        gpa,
+        root_key,
+        "root",
+        "250401000000Z",
+        "250501000000Z",
+        &entries,
+    );
+    defer gpa.free(stale_der);
+    var stale = try parseCrl(gpa, stale_der);
+    defer stale.deinit(gpa);
+    try std.testing.expectError(
+        error.CrlExpired,
+        validateChainWithCrl(&[_]Certificate{good_leaf}, &[_]Certificate{root}, now, stale),
+    );
+
+    // A CRL whose issuer is not in the chain cannot be verified.
+    const foreign_der = try buildCrl(
+        gpa,
+        root_key,
+        "nobody",
+        "250501000000Z",
+        "250701000000Z",
+        &entries,
+    );
+    defer gpa.free(foreign_der);
+    var foreign = try parseCrl(gpa, foreign_der);
+    defer foreign.deinit(gpa);
+    try std.testing.expectError(
+        error.CrlNameMismatch,
+        validateChainWithCrl(&[_]Certificate{good_leaf}, &[_]Certificate{root}, now, foreign),
+    );
+
+    // Corrupting the CRL signature is detected.
+    const tampered = try gpa.dupe(u8, crl_der);
+    defer gpa.free(tampered);
+    tampered[crl_der.len - 1] ^= 0x01;
+    var bad = try parseCrl(gpa, tampered);
+    defer bad.deinit(gpa);
+    try std.testing.expectError(
+        error.BadSignature,
+        validateChainWithCrl(&[_]Certificate{good_leaf}, &[_]Certificate{root}, now, bad),
+    );
+}
