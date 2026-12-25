@@ -280,6 +280,11 @@ pub const all = [_]Lesson{
         .run = @import("ch07/sctp_reconfig.zig").run,
     },
     .{
+        .name = "ch07/31_crl_indirect",
+        .title = "Indirect and delta CRLs",
+        .run = @import("ch07/crl_indirect.zig").run,
+    },
+    .{
         .name = "ch08/01_congestion",
         .title = "Congestion control (delay + loss)",
         .run = @import("ch08/congestion.zig").run,

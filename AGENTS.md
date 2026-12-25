@@ -19,7 +19,7 @@ RTC 学习项目。外部仓库 <https://github.com/davidapp/rtcbook> 只有第 
   旧版 `std.net`、`std.Thread.Mutex` 或托管式 `ArrayList` 写法。
 - 无第三方 Zig 依赖，任何构建步骤都不得依赖网络。
 - Windows 有 Media Foundation、WASAPI 与运行时 OpenH264 后端。macOS 已验证
-  纯 Zig 模块和全部 400 个单元测试；Linux/Windows 原生测试和 Android/iOS
+  纯 Zig 模块和全部 401 个单元测试；Linux/Windows 原生测试和 Android/iOS
   编译检查由 GitHub Actions 覆盖。移动端当前是纯 Zig 核心编译验证，不是原生
   采集/渲染运行时。
 - 参考源码统一通过 <https://github.com/davidapp/rtcbook> 获取，不复制进本项目；

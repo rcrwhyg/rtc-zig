@@ -82,6 +82,7 @@ project-original implementation rather than a claim about the book's text.
 | TOC ch7 SCTP AUTH | ready (RFC 4895 SHA-1/SHA-256, keyring, tamper detection) |
 | TOC ch7 SCTP paths | ready (heartbeats, RTT election, failover, PMTU probes) |
 | TOC ch7 SCTP re-config | ready (add streams, SSN reset, Last TSN) |
+| TOC ch7 indirect / delta CRLs | ready (CRLNumber, DeltaCRLIndicator, CertificateIssuer, removeFromCRL; OpenSSL verified) |
 | TOC ch8 congestion lesson | ready (delay + loss AIMD on a simulated link) |
 | TOC ch8 jitter buffer lesson | ready (fixed vs adaptive playout) |
 | TOC ch8 recovery lesson | ready (NACK vs XOR FEC) |
@@ -95,7 +96,7 @@ project-original implementation rather than a claim about the book's text.
 | Colour matrices and I420 geometry | ready (BT.601/709 limited+full, plus exact 20-bit paths; BT.709 full is an extension) |
 | Format conversion (BGR24, YUY2, I420) | ready |
 | Reference coverage | the upstream repository contains `Common/` and `ch01`-`ch04`; `ch04` only enumerates audio devices. All Zig lesson IDs are project-defined, with source-port, replacement, and original work explicitly distinguished in the chapter map |
-| Implemented lessons | 62 lessons and 400 test declarations; macOS Zig 0.17.1 `zig build verify` verified |
+| Implemented lessons | 63 lessons and 401 test declarations; macOS Zig 0.17.1 `zig build verify` verified |
 | Platform runtime | Windows has Media Foundation, WASAPI, and hash-pinned OpenH264; macOS/Linux run pure-Zig modules; Android/iOS are compile-check only |
 | Protocol completeness | teaching subsets with explicit gaps tracked in [`doc/rfc/README.md`](doc/rfc/README.md) and the roadmap |
 | AI collaboration and RFC map | ready (`AGENTS.md`, project skills, learning path, `doc/rfc/`) |
@@ -108,7 +109,7 @@ See [`doc/roadmap.md`](doc/roadmap.md) for the full plan.
   official stable release confirmed on 2026-12-25.
 - No third-party Zig dependencies at this time.
 - Windows has Media Foundation, WASAPI and OpenH264 backends. macOS 0.17.1 is
-  verified for 400 tests, `zig build verify`, representative lessons and
+  verified for 401 tests, `zig build verify`, representative lessons and
   `zig build -Dtarget=x86_64-windows`; platform-only lessons report
   `UnsupportedPlatform` and exit cleanly. GitHub Actions adds native
   Linux/macOS/Windows verification plus Android and iOS compile checks. See

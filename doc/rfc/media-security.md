@@ -16,7 +16,7 @@
 
 | 文档 | 状态与角色 | 当前实现 | 缺口 / 下一步 |
 |------|------------|----------|---------------|
-| [RFC 5280](https://www.rfc-editor.org/rfc/rfc5280) | 现行 X.509/CRL Profile，已由多个 RFC 更新 | 最小 P-256 DER 解析/生成、自签名、链验证、有效期、basicConstraints、keyUsage、pathLen、SAN（IPv4/IPv6/URI/DNS）、dNS/URI/iPAddress nameConstraints、直接 CRL；`src/rtc/x509.zig` | OCSP、indirect CRL、delta CRL、directoryName constraints、完整 DER Name、多算法未做 |
+| [RFC 5280](https://www.rfc-editor.org/rfc/rfc5280) | 现行 X.509/CRL Profile，已由多个 RFC 更新 | 最小 P-256 DER 解析/生成、自签名、链验证、有效期、basicConstraints、keyUsage、pathLen、SAN（IPv4/IPv6/URI/DNS）、dNS/URI/iPAddress nameConstraints、basic OCSP、直接/间接 CRL、CRLNumber、DeltaCRLIndicator、IssuingDistributionPoint 与 CertificateIssuer；`src/rtc/x509.zig` | directoryName constraints、完整 DER Name、多算法、OCSP 委托 responder/EKU/Nonce/HTTP 未做 |
 | [RFC 6960](https://www.rfc-editor.org/rfc/rfc6960) | 现行 OCSP，已由 [RFC 9654](https://www.rfc-editor.org/rfc/rfc9654) 更新 | basic OCSP 响应解析/生成；CertID 的 SHA-1/SHA-256、issuerNameHash、issuerKeyHash；good/revoked/unknown；thisUpdate/nextUpdate；ECDSA-SHA256 签发者签名；`ch07/19_dtls_chain` | OCSP 请求与 HTTP 传输、委托 responder 的 EKU 授权、响应内证书链、响应扩展和 RFC 9654 Nonce 未做 |
 | [RFC 9654](https://www.rfc-editor.org/rfc/rfc9654) | 现行 OCSP Nonce 更新，替代 RFC 8954，更新 RFC 6960 | 计划 | Nonce 编码/长度/随机性及请求响应绑定 |
 

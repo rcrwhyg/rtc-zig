@@ -12,9 +12,9 @@
 
 ## 现在在哪
 
-项目共 134 个 Zig 文件、62 门课程、400 个测试声明。macOS + Zig 0.17.1 已实测：
+项目共 135 个 Zig 文件、63 门课程、401 个测试声明。macOS + Zig 0.17.1 已实测：
 
-- `zig build test --summary all`：400/400 通过；
+- `zig build test --summary all`：401/401 通过；
 - `zig build test -Doptimize=ReleaseSafe` 与 `ReleaseFast`：通过；
 - `zig build verify`：测试、格式、课程清单和四个平台无关冒烟课程通过；
 - `zig build -Dtarget=x86_64-windows`：通过；
@@ -63,8 +63,8 @@ git log -1 --oneline
 2. 首次验证：
 
 ```sh
-zig build verify               # 400/400 + fmt-check + CLI 冒烟
-zig build run -- list | grep -c '^  ch'   # 62
+zig build verify               # 401/401 + fmt-check + CLI 冒烟
+zig build run -- list | grep -c '^  ch'   # 63
 zig build -Dtarget=x86_64-windows
 ```
 
@@ -80,20 +80,20 @@ zig build -Dtarget=x86_64-windows
 | `tools/sctp_auth_vectors.py`、`tools/sctp_vectors.py`、`tools/srtcp_vectors.js` 等 | 需要 Python 3 / Node，任何平台都能跑 |
 | VMAF/PESQ/POLQA、OpenSSL 链校验 | 外部工具验收，macOS 用 `brew install ffmpeg openssl`、`pip install pesq numpy`；不是课程运行的前置条件 |
 
-4. 从这里继续：先读 `doc/roadmap.md` 的 `M1` 和 `P1-X509`。X.509 已完成
-   IPv4/IPv6 SAN、dNS/URI/iPAddress `nameConstraints`，以及 basic OCSP
-   响应解析/生成、CertID 匹配、good/revoked/unknown、时间窗口和签发者签名验证。
-   下一步是：
-
-- `src/rtc/x509.zig` 增加 indirect CRL（CertificateIssuer 扩展）与 delta CRL（BaseCRLNumber/DeltaCRLIndicator）；OCSP 的委托 responder EKU 授权、Nonce（RFC 9654）和 HTTP 传输列为后续独立工作。
-- 新课程建议：`ch07/31_x509_constraints`（nameConstraints 已可扩展到 OCSP）、`ch07/32_crl_indirect`（indirect + delta）；沿用 `ch07/19_dtls_chain` 的证书/OCSP 构造工具。
+4. 从这里继续：先读 `doc/roadmap.md` 的 `M1`。`P1-X509` 核心已完成：
+   IPv4/IPv6 SAN、nameConstraints、basic OCSP、直接/间接 CRL 与 delta CRL
+   （CRLNumber、DeltaCRLIndicator、IssuingDistributionPoint、CertificateIssuer、
+   reasonCode/removeFromCRL）都有测试并通过 OpenSSL 复核；`ch07/31_crl_indirect`
+   已加入课程清单。OCSP 委托 responder/EKU、Nonce（RFC 9654）、HTTP 与
+   directoryName constraints 作为独立后续项；下一主任务切换到 `P1-TURN`：
+   控制连接 TLS、完整入站 peer 运行时和非 Allocate 通用事务缓存。
 - 按 `rtc-protocol-engineering`（若已安装）与 `doc/rfc/README.md` 工作；同步更新
   `doc/rfc/media-security.md`、`doc/rtc/advanced.md`、本文件、课程表和 roadmap。
   任何偏差明确记录，不静默修改。
 
 | 项目 | 状态 |
 |------|------|
-| Zig 0.17.1 工程、CLI、测试、格式化 | ✅ macOS 400/400 测试通过 |
+| Zig 0.17.1 工程、CLI、测试、格式化 | ✅ macOS 401/401 测试通过 |
 | `src/common/types.zig`、`bytes.zig` | ✅ |
 | `src/common/hex.zig` | ✅ 运行时十六进制编解码 + xxd 布局 |
 | `src/common/utf8.zig` | ✅ 严格 RFC 3629 校验、错误原因与字节偏移 |
@@ -315,7 +315,7 @@ SCTP 实测（`ch07/09_sctp`）：INIT/INIT-ACK 各 52 B（tag `0xa1a1a1a1` / `0
 26. `rtc/turn.zig` 的 stateless nonce（24 字符 hex，HMAC 截断）、EVEN-PORT/RESERVATION-TOKEN、Connect/ConnectionBind/ConnectionAttempt 编解码；`rtc/turn_server.zig` 的多用户密钥、401/438/441/486/442、配额、偶数端口预留、RFC 6062 连接状态机；`ch07/26_turn_auth`、`ch07/27_turn_tcp`。
 27. `rtc/sctp.zig` 的 AUTH chunk（RFC 4895）、Keyring、HEARTBEAT-ACK、add-streams；`rtc/sctp_runtime.zig` 的 `PathMtu`、`Path`/`PathSet`、`applyOutgoingReset`/流上限；`ch07/28_sctp_auth`、`ch07/29_sctp_paths`、`ch07/30_sctp_reconfig`。MAC 用 `tools/sctp_auth_vectors.py` 独立复算。
 
-**目录第 7 章主题的项目课程主线已可运行**。运行时已补齐：ICE 的 UDP/角色冲突/consent/restart/TCP 候选、TURN 中继/认证/配额/EVEN-PORT/TCP allocation、SCTP 拥塞控制/重传定时器/流复位/FORWARD-TSN/AUTH/多路径/PMTU/add-streams，以及 X.509 IPv4/IPv6 SAN、dNS/URI/iPAddress nameConstraints 和 basic OCSP 响应。当前仍需补齐 TURN 控制连接 TLS 与入站 peer 运行时、SCTP I-DATA/AUTH 密钥管理 chunk、X.509 间接与 delta CRL，以及 OCSP 委托 responder/Nonce/传输层。
+**目录第 7 章主题的项目课程主线已可运行**。运行时已补齐：ICE 的 UDP/角色冲突/consent/restart/TCP 候选、TURN 中继/认证/配额/EVEN-PORT/TCP allocation、SCTP 拥塞控制/重传定时器/流复位/FORWARD-TSN/AUTH/多路径/PMTU/add-streams，以及 X.509 IPv4/IPv6 SAN、nameConstraints、basic OCSP、间接 CRL 与 delta CRL。当前仍需补齐 TURN 控制连接 TLS 与入站 peer 运行时、SCTP I-DATA/AUTH 密钥管理 chunk，以及 OCSP 委托 responder/Nonce/HTTP。
 
 **目录第 9-10 章主题的项目课程已可运行**
 
@@ -345,8 +345,8 @@ RFC 索引、状态文档校准和 P0 协议加固。后续工作按 [`roadmap.m
 git clone https://github.com/rcrwhyg/rtc-zig.git
 cd rtc-zig
 zig version                  # 必须是 0.17.1，见 .zigversion
-zig build verify             # 400/400 + fmt-check + CLI 冒烟
-zig build run -- list        # 应列出 62 门课程
+zig build verify             # 401/401 + fmt-check + CLI 冒烟
+zig build run -- list        # 应列出 63 门课程
 ```
 
 然后把 **`rtc-zig` 目录本身**作为编辑器工作区根目录（不是它的父目录），否则 `AGENTS.md` 与项目专属的 `.agents/skills/rtc-chapter` 不会生效。
@@ -387,7 +387,7 @@ zig build run -- list        # 应列出 62 门课程
 | 流水线是同步模型 | 无线程/锁；背压由调用方显式重试 | `src/rtc/pipeline.zig` 顶部 |
 | 指标课程用合成数据 | 非真实抓包/端到端；VMAF/PESQ/POLQA 改为外部工具验收（[`quality-external.md`](rtc/quality-external.md)），不自研 | `src/rtc/metrics.zig` 顶部 |
 | SSIM 用 8×8 均匀块 | 不是 ffmpeg 的 11×11 高斯；跨工具数值不可直接比 | `src/rtc/metrics.zig` 顶部 |
-| DTLS 证书链已支持有效期/CA 位/keyUsage/pathLen/SAN/nameConstraints/CRL/OCSP basic | nameConstraints 支持 dNS/URI/iPAddress 和 IPv4/IPv6；OCSP 支持 CertID/状态/时间/签发者签名，未做委托 responder EKU、Nonce 与 HTTP；间接/delta CRL 未做；名字链仍按 CN 比较 | `src/rtc/x509.zig` 顶部 |
+| DTLS 证书链已支持有效期/CA 位/keyUsage/pathLen/SAN/nameConstraints/CRL/OCSP basic | nameConstraints 支持 dNS/URI/iPAddress 和 IPv4/IPv6；OCSP 支持 CertID/状态/时间/签发者签名；CRL 支持间接与 delta/removeFromCRL；未做委托 responder EKU、Nonce 与 HTTP、directoryName constraints；名字链仍按 CN 比较 | `src/rtc/x509.zig` 顶部 |
 | SRTP/SRTCP 支持 AES-CM/HMAC-SHA1、AES-128/256-GCM、MKI 与非零 KDR | MKI 在 AEAD 档位于 GCM tag 之后；KDR 需调用方把 `keysFor(index)` 放进 `Context`（未自动集成）；AES-f8 未实现 | `src/rtc/srtp.zig` 顶部 |
 | RTCP 反馈的 RFC 8888 CCFB（FMT=11）未实现 | WebRTC 部署的 TWCC 已覆盖；按 SSRC 的 CCFB 未做 | `src/rtc/rtcp_fb.zig` 顶部 |
 | 活体互通用的是控制台客户端/服务端，不是原 WTL 程序 | 未覆盖 GUI 交互层 | `doc/rtcbook/hello-protocol.md` 10.1 |

@@ -409,7 +409,8 @@ TLS 1.2 的 ECDHE_ECDSA 握手里，服务端在 Certificate 之后发 ServerKey
 本节最初以调用方提供证书公钥为边界；证书链、信任库、有效期与扩展检查随后在
 2.14 与 `ch07/19_dtls_chain` 中补齐。X.509 已支持 IPv4/IPv6 SAN、
 dNS/URI/iPAddress `nameConstraints` 以及 basic OCSP 响应、CertID 匹配、状态和
-签发者签名验证；仍未实现的是 OCSP 委托 responder/EKU/Nonce/HTTP 和间接/delta CRL。
+签发者签名验证；间接 CRL 与 delta CRL 已补齐。仍未实现的是 OCSP 委托
+responder/EKU/Nonce/HTTP 和 directoryName constraints。
 
 ### 2.11 X.509 证书与 Certificate 消息（`ch07/16_dtls_cert`）
 
@@ -533,11 +534,20 @@ openssl ocsp -respin chain-ocsp-revoked.der -issuer chain-root.pem -cert chain-l
 
 与课程在同一时刻的结论一致。
 
+间接 CRL 与 delta CRL 由 `ch07/31_crl_indirect` 演示：root 为 intermediate
+签发的叶证书发布 indirect base CRL（`CRLNumber=1`、`indirectCRL=TRUE`、
+入口带 `CertificateIssuer` 与 `reasonCode`），再发布 delta CRL
+（`BaseCRLNumber=1`、`CRLNumber=2`），用 `removeFromCRL` 释放旧入口并撤销第二张
+叶证书。合并规则实现 RFC 5280 §5.2.4 的签发者、作用域与编号检查；OpenSSL
+能读取两份 CRL，显示 `Indirect CRL`、`Delta CRL Indicator`、`Certificate Issuer`
+与 `Remove From CRL`，且两份签名均为 `verify OK`。
+
 **实现边界**：名字链按 CN 比较（不是完整 DER Name）；SAN 与 nameConstraints
 支持 DNS、IPv4/IPv6 和 URI host，但不支持 directoryName constraints；OCSP 只支持
 直接由签发者签名的 basic response，不处理委托 responder EKU、响应内证书链、
-RFC 9654 Nonce 或 HTTP 传输；CRL 只支持直接签发者、不处理间接 CRL 与 delta CRL；
-中间 CA 可以任意层级，但每层都必须是 P-256/ECDSA-SHA256。
+RFC 9654 Nonce 或 HTTP 传输；CRL 支持直接/间接与 delta，但不处理分发点 URL、
+原因标志全集或外部 CRL 合并；中间 CA 可以任意层级，但每层都必须是
+P-256/ECDSA-SHA256。
 
 ### 2.15 非零 key_derivation_rate（`ch07/20_srtp_kdr`）
 
@@ -746,7 +756,7 @@ c2 --/
 6. SCTP：I-DATA（RFC 8260）未做；流复位/add-streams 已实现（`ch07/30_sctp_reconfig`），AUTH 与 PMTU 见 `ch07/28`、`ch07/29`。
 7. ✅ 已实现 SRTCP（E 标志、31 位索引、10 B tag）与 label 0x03/0x04/0x05；验证见 `ch07/13_srtcp`。
 8. ✅ AES-256-GCM 与两种档的 MKI 已实现（`ch07/14_srtp_gcm`、`ch07/18_srtp_mki`），非零 KDR 也已完成（`ch07/20_srtp_kdr`）。可继续做：把 `KeySchedule` 接入 `Context`，让 `protect` 自动按 index 取密钥；再给 AEAD 档缓存派生结果。
-9. ✅ 已实现证书链验证（信任库 + 有效期 + basicConstraints + pathLen + keyUsage + 名字链 + 签名 + CRL）、IPv4/IPv6 SAN、dNS/URI/iPAddress nameConstraints 和 basic OCSP，见 `ch07/19_dtls_chain`。可继续做：OCSP 委托 responder/EKU/Nonce/HTTP、间接/delta CRL。
+9. ✅ 已实现证书链验证、IPv4/IPv6 SAN、dNS/URI/iPAddress nameConstraints、basic OCSP、间接 CRL 与 delta CRL，见 `ch07/19_dtls_chain`、`ch07/31_crl_indirect`。可继续做：OCSP 委托 responder/EKU/Nonce/HTTP。
 
 ### 8.3 第 8-10 章 传输控制与架构
 

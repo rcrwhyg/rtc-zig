@@ -259,7 +259,7 @@ Test/        Base and Net test drivers
      和 ANS（项目自选谱减法）合成实验。
    - 第 5 章：项目原创音频渲染、混音/重采样和 A/V 同步实验。
    - 第 6 章：Deflate（`std.compress.flate`）、baseline JPEG、MP4 样本表、H.264（运行时 OpenH264）；Opus/MP3 未做。
-   - 第 7 章：SDP、STUN、ICE、TURN、DTLS/X.509、SRTP/SRTCP、RTP/RTCP、反馈与 SCTP/DataChannel 均有可运行课程；包含真实 UDP/TCP loopback、ICE restart/TCP、TURN 认证与 TCP allocation、SCTP AUTH/多路径/重配置、证书链、IPv4/IPv6 SAN、dNS/URI/iPAddress nameConstraints、basic OCSP 与 SRTP 官方向量。TURN TLS/完整入站 peer 运行时、SCTP I-DATA、X.509 间接/delta CRL 与 OCSP 委托 responder/Nonce/HTTP 仍未做。
+   - 第 7 章：SDP、STUN、ICE、TURN、DTLS/X.509、SRTP/SRTCP、RTP/RTCP、反馈与 SCTP/DataChannel 均有可运行课程；包含真实 UDP/TCP loopback、ICE restart/TCP、TURN 认证与 TCP allocation、SCTP AUTH/多路径/重配置、证书链、IPv4/IPv6 SAN、nameConstraints、basic OCSP、间接/delta CRL 与 SRTP 官方向量。TURN TLS/完整入站 peer 运行时、SCTP I-DATA 与 OCSP 委托 responder/Nonce/HTTP 仍未做。
    - 第 8 章：延迟+丢包拥塞控制、Pacer、抖动缓存、NACK/FEC，均用可注入的模拟链路验证；BBR/NetEQ 细节未做。
    - 第 9-10 章：流水线背压、Mesh/SFU/MCU 成本、真实 3 客户端 UDP 回环、会话指标、PSNR/SSIM；VMAF/PESQ 通过课程输出素材交给外部工具验收，不内嵌重实现。
 

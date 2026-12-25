@@ -10,7 +10,7 @@
 | 项目 | 当前事实 |
 |------|----------|
 | Zig `0.17.1` 工具链 | 官方稳定版；`.zigversion`、`build.zig.zon`、技能与文档统一 |
-| 构建与测试 | 134 个 Zig 文件；62 门课程；400 个测试声明；`zig build verify` 通过 |
+| 构建与测试 | 135 个 Zig 文件；63 门课程；401 个测试声明；`zig build verify` 通过 |
 | 源码覆盖 | 外部参考仓库包含 `Common/` 和 `ch01`-`ch04`；`ch04` 仅枚举音频设备。Zig 参考主线覆盖可核对源码，并以明确标注的原创实验补足平台、预处理和目录第 5-10 章主题 |
 | macOS | 主机测试、格式、CLI 冒烟、平台降级与 Windows 交叉编译通过；原生采集/音频仍是 stub |
 | Windows x64 | 有 Media Foundation、WASAPI、固定 SHA-256 的 OpenH264 路径；已配置原生 CI 冒烟，待下一次 Actions 实测确认 |
@@ -169,7 +169,7 @@ CI 的移动端任务只证明纯 Zig 代码可为目标编译。浏览器 WebRT
 | `rtc/sctp.zig` | SCTP/DataChannel 编解码、AUTH、部分可靠与流复位 | ✅ CRC-32c、DATA/SACK/INIT、DCEP、FORWARD-TSN、RE-CONFIG、AUTH、HEARTBEAT-ACK、add-streams；`ch07/09_sctp`、`ch07/28_sctp_auth`、`ch07/30_sctp_reconfig` |
 | `rtc/sctp_runtime.zig` | 发送端拥塞控制、RTO、重传队列、多路径与 PMTU | ✅ 慢启动/拥塞避免/快速重传/超时、SSN 重置、PathMtu、PathSet 心跳选主；`ch07/23_sctp_runtime`、`ch07/29_sctp_paths` |
 | `rtc/dtls.zig` | DTLS 记录层/握手/认证 | ✅ cookie、X25519、PRF、AES-GCM、Finished、分片/重传、ECDSA ServerKeyExchange、CertificateVerify；`ch07/06_dtls`、`ch07/11_dtls_link`、`ch07/15_dtls_auth`、`ch07/17_dtls_verify` |
-| `rtc/x509.zig` | 最小 X.509 DER（P-256）、签发、链验证、名称约束、CRL 与 basic OCSP | ✅ 自签名/CA 签发、有效期、CA 位、keyUsage、pathLen、SAN（IPv4/IPv6/URI/DNS）、dNS/URI/iPAddress nameConstraints、签名、信任锚、直接 CRL、basic OCSP/CertID/时间窗口；OpenSSL 复核；`ch07/16_dtls_cert`、`ch07/19_dtls_chain` |
+| `rtc/x509.zig` | 最小 X.509 DER（P-256）、签发、链验证、名称约束、CRL 与 basic OCSP | ✅ 自签名/CA 签发、有效期、CA 位、keyUsage、pathLen、SAN（IPv4/IPv6/URI/DNS）、dNS/URI/iPAddress nameConstraints、信任锚、直接/间接 CRL、CRLNumber、DeltaCRLIndicator、CertificateIssuer/reasonCode、basic OCSP；OpenSSL 复核；`ch07/16_dtls_cert`、`ch07/19_dtls_chain`、`ch07/31_crl_indirect` |
 | `rtc/srtp.zig` | SRTP/SRTCP AES-CM/HMAC-SHA1（含 MKI/KDR）与 AES-128/256-GCM（含 MKI） | ✅ RFC 3711 KDF/AES-CM 向量；RFC 5764 导出；SRTCP/重放/ROC；MKI 两种布局；非零 KDR（Node 向量）；RFC 7714 §16/§17 向量；`ch07/12_srtp`…`ch07/20_srtp_kdr` |
 | `rtc/rtp.zig` / `rtcp.zig` | 包解析、序列号、SR/RR/SDES | ✅ RTP 头/扩展；RTCP SR/SDES/BYE；`ch07/04_rtp_rtcp` |
 | `rtc/rtcp_fb.zig` | NACK/PLI/FIR/REMB/TWCC | ✅ 游程与状态向量块、带宽指数编码；`ch07/05_rtcp_feedback` |
@@ -227,7 +227,7 @@ CI 的移动端任务只证明纯 Zig 代码可为目标编译。浏览器 WebRT
 
 已完成：
 
-- Zig `0.17.1`、134 个 Zig 文件、62 门课程、400 个测试声明；本机 `zig build verify`
+- Zig `0.17.1`、135 个 Zig 文件、63 门课程、401 个测试声明；本机 `zig build verify`
   通过，ReleaseSafe/ReleaseFast 测试通过，Windows 交叉编译和 Android/iOS
   `compile-check` 通过。
 - P0 协议加固：TURN channel 范围收敛到 `0x4000..0x4FFF`，成功 Allocate 按事务
@@ -256,7 +256,7 @@ python3 tools/check_rfc_status.py --offline
 
 | ID | 工作项 | 完成条件 |
 |----|--------|----------|
-| `P1-X509` | X.509 约束与撤销补齐（进行中） | IPv6 SAN、dNS/URI/iPAddress nameConstraints、basic OCSP（CertID/状态/时间/签发者签名）已完成并由 OpenSSL 复核；剩余间接/delta CRL，以及 OCSP 委托 responder/EKU/RFC 9654 Nonce/HTTP |
+| `P1-X509` | X.509 约束与撤销补齐（核心完成） | IPv6 SAN、nameConstraints、basic OCSP、间接/delta CRL（CRLNumber/DeltaCRLIndicator/IDP/CertificateIssuer/removeFromCRL）完成并由 OpenSSL 复核；后续独立项：OCSP 委托 responder/EKU/RFC 9654 Nonce/HTTP、directoryName constraints |
 | `P1-TURN` | 控制连接 TLS、完整入站 peer 运行时、非 Allocate 通用事务缓存 | TLS 传输适配层与故障路径；入站 peer 课程闭环；缓存命中/过期/跨用户隔离测试；保留现有 437/replay 语义 |
 | `P1-SCTP` | I-DATA、AUTH 密钥管理（HMAC ID 0）、按路径 SACK/cwnd、Incoming SSN Reset | 分片/重组/丢弃/重传/密钥轮换和路径切换测试；与现有 DATA/AUTH 路径共存 |
 | `P1-SRTP` | `KeySchedule` 自动接入 `Context`；明确 AES-f8 边界 | 跨 KDR interval、乱序、旧包拒绝和自动索引选钥测试；AES-f8 要么实现，要么在 API/文档明确不支持 |

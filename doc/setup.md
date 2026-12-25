@@ -26,7 +26,7 @@ zig version            # 必须是 0.17.1
 zig build verify       # 测试、格式、课程清单和两个 CLI 冒烟课程
 ```
 
-`zig build verify` 当前会运行 400 个单元测试、`fmt-check`、`list`、
+`zig build verify` 当前会运行 401 个单元测试、`fmt-check`、`list`、
 `ch01/00_hello_world`、`ch07/30_sctp_reconfig`、`ch02/01_bitmap_viewer` 和
 `ch03/04_avi_player`。在 Windows 目标上还会运行一帧 OpenH264 解码冒烟。
 
@@ -90,6 +90,7 @@ ch07/27_turn_tcp
 ch07/28_sctp_auth
 ch07/29_sctp_paths
 ch07/30_sctp_reconfig
+ch07/31_crl_indirect
 ch08/01_congestion
 ch08/02_jitter_buffer
 ch08/03_recovery
@@ -169,11 +170,11 @@ macOS 只需要 Git 与 **Zig 0.17.1**；全部课程、文档、向量和脚本
 git clone https://github.com/rcrwhyg/rtc-zig.git
 cd rtc-zig
 zig version                    # 0.17.1；brew 若不是这个版本，用 ziglang.org tarball 或 zigup 0.17.1
-zig build verify               # 400/400 + fmt-check + CLI 冒烟
-zig build run -- list | grep -c '^  ch'   # 62
+zig build verify               # 401/401 + fmt-check + CLI 冒烟
+zig build run -- list | grep -c '^  ch'   # 63
 ```
 
-2026-12-25 已在 macOS 实测：400/400 测试通过，`zig build verify` 通过，
+2026-12-25 已在 macOS 实测：401/401 测试通过，`zig build verify` 通过，
 `zig build -Dtarget=x86_64-windows` 通过；下列平台降级课程均以退出码 0 结束：
 
 - 采集与音频设备后端只有 Windows（Media Foundation / WASAPI）：`ch02/02`、`ch02/03`、`ch04/03`、`ch04/04`、`ch04/05` 打印 `UnsupportedPlatform`；`ch02/04 --synthetic` 完整运行并输出队列统计。

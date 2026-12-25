@@ -9,14 +9,15 @@
 //!   - ECDSA-with-SHA256 signature verification, self-signed or issued;
 //!   - leaf-to-root chain walking with validity, CA, key usage, path length,
 //!     name and signature checks;
-//!   - certificate revocation lists: parse, sign, verify and check serials;
+//!   - direct/indirect and delta certificate revocation lists: CRLNumber,
+//!     BaseCRLNumber, IssuingDistributionPoint, CertificateIssuer, reasonCode;
 //!   - basic OCSP responses: CertID, status, freshness, issuer signature.
 //!
 //! Name constraints support dNSName, URI host and iPAddress subtrees. Other
 //! curves, signature algorithms, directoryName constraints, delegated OCSP
-//! responder authorization, OCSP nonce processing and indirect/delta CRLs are
-//! not implemented. The issuer/subject name chain is still compared by common
-//! name, not by full DER Name equality.
+//! responder authorization and OCSP nonce processing are not implemented. The
+//! issuer/subject name chain is still compared by common name, not by full DER
+//! Name equality.
 
 const std = @import("std");
 
@@ -43,6 +44,11 @@ const oid_name_constraints = [_]u8{ 0x55, 0x1D, 0x1E }; // 2.5.29.30
 const oid_sha1 = [_]u8{ 0x2B, 0x0E, 0x03, 0x02, 0x1A }; // 1.3.14.3.2.26
 const oid_sha256 = [_]u8{ 0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x02, 0x01 }; // 2.16.840.1.101.3.4.2.1
 const oid_ocsp_basic = [_]u8{ 0x2B, 0x06, 0x01, 0x05, 0x05, 0x07, 0x30, 0x01, 0x01 }; // 1.3.6.1.5.5.7.48.1.1
+const oid_crl_number = [_]u8{ 0x55, 0x1D, 0x14 }; // 2.5.29.20
+const oid_crl_reason = [_]u8{ 0x55, 0x1D, 0x15 }; // 2.5.29.21
+const oid_delta_crl_indicator = [_]u8{ 0x55, 0x1D, 0x1B }; // 2.5.29.27
+const oid_issuing_distribution_point = [_]u8{ 0x55, 0x1D, 0x1C }; // 2.5.29.28
+const oid_certificate_issuer = [_]u8{ 0x55, 0x1D, 0x1D }; // 2.5.29.29
 
 const sha1_alg_der = [_]u8{
     0x30, 0x09, 0x06, 0x05, 0x2B, 0x0E, 0x03, 0x02, 0x1A, 0x05, 0x00,
@@ -748,6 +754,9 @@ pub const ChainError = Error || error{
     Revoked,
     CrlExpired,
     CrlNameMismatch,
+    CrlScopeMismatch,
+    CrlNumberMismatch,
+    DeltaCrlRequiresBase,
 };
 
 /// Validates `chain[0]` (the leaf) against `roots`, at Unix time `now`.
@@ -824,14 +833,26 @@ pub const RevokedCertificate = struct {
     /// DER INTEGER value (no tag or length).
     serial: []const u8,
     revocation_time: i64,
+    /// Full DER issuer Name from the CertificateIssuer entry extension.
+    certificate_issuer: ?[]const u8 = null,
+    /// CRLReason enumerated value; 8 means removeFromCRL.
+    reason: ?u8 = null,
 };
 
 pub const Crl = struct {
     tbs: []const u8,
     signature: []const u8,
     issuer_common_name: []const u8,
+    issuer_name: []const u8,
     this_update: i64,
     next_update: ?i64,
+    /// CRLNumber extension value (DER INTEGER content).
+    crl_number: ?[]const u8 = null,
+    /// DeltaCRLIndicator BaseCRLNumber (DER INTEGER content).
+    base_crl_number: ?[]const u8 = null,
+    /// Full DER IssuingDistributionPoint SEQUENCE, when present.
+    issuing_distribution_point: ?[]const u8 = null,
+    indirect_crl: bool = false,
     /// Allocated by `parseCrl`; call `deinit` on the value.
     revoked: []const RevokedCertificate,
 
@@ -844,6 +865,16 @@ pub const Crl = struct {
         const signature = EcdsaSignature.fromDer(self.signature) catch return false;
         signature.verify(self.tbs, issuer.public_key) catch return false;
         return true;
+    }
+
+    pub fn findEntry(self: Crl, issuer_name: []const u8, serial: []const u8) ?RevokedCertificate {
+        var effective_issuer = self.issuer_name;
+        for (self.revoked) |entry| {
+            if (entry.certificate_issuer) |explicit_issuer| effective_issuer = explicit_issuer;
+            if (!std.mem.eql(u8, effective_issuer, issuer_name)) continue;
+            if (std.mem.eql(u8, entry.serial, serial)) return entry;
+        }
+        return null;
     }
 
     pub fn isRevoked(self: Crl, serial: []const u8) ?RevokedCertificate {
@@ -862,8 +893,178 @@ pub const Crl = struct {
     }
 };
 
+const ParsedCrlExtensions = struct {
+    crl_number: ?[]const u8 = null,
+    base_crl_number: ?[]const u8 = null,
+    issuing_distribution_point: ?[]const u8 = null,
+    indirect_crl: bool = false,
+};
+
+const ParsedCrlEntryExtensions = struct {
+    certificate_issuer: ?[]const u8 = null,
+    reason: ?u8 = null,
+};
+
+fn parseCrlExtensions(extensions: []const u8) Error!ParsedCrlExtensions {
+    var parsed = ParsedCrlExtensions{};
+    var index: usize = 0;
+    while (index < extensions.len) {
+        const extension = try next(extensions, &index);
+        if (extension.tag != 0x30) return error.InvalidTag;
+
+        var extension_index: usize = 0;
+        const oid = try next(extension.value, &extension_index);
+        if (oid.tag != 0x06) return error.InvalidTag;
+        var value = try next(extension.value, &extension_index);
+        var critical = false;
+        if (value.tag == 0x01) {
+            if (value.value.len != 1) return error.InvalidCertificate;
+            critical = value.value[0] != 0;
+            value = try next(extension.value, &extension_index);
+        }
+        if (value.tag != 0x04 or extension_index != extension.value.len) {
+            return error.InvalidCertificate;
+        }
+
+        var recognized = true;
+        if (std.mem.eql(u8, oid.value, &oid_crl_number)) {
+            if (critical) return error.InvalidCertificate;
+            if (parsed.crl_number != null) return error.InvalidCertificate;
+            parsed.crl_number = try parseCrlInteger(value.value);
+        } else if (std.mem.eql(u8, oid.value, &oid_delta_crl_indicator)) {
+            if (!critical) return error.InvalidCertificate;
+            if (parsed.base_crl_number != null) return error.InvalidCertificate;
+            parsed.base_crl_number = try parseCrlInteger(value.value);
+        } else if (std.mem.eql(u8, oid.value, &oid_issuing_distribution_point)) {
+            if (!critical or parsed.issuing_distribution_point != null) {
+                return error.InvalidCertificate;
+            }
+            const idp = try parseIssuingDistributionPoint(value.value);
+            parsed.issuing_distribution_point = idp.raw;
+            parsed.indirect_crl = idp.indirect_crl;
+        } else {
+            recognized = false;
+        }
+        if (critical and !recognized) return error.UnsupportedAlgorithm;
+    }
+    if (parsed.base_crl_number != null and parsed.crl_number == null) {
+        return error.InvalidCertificate;
+    }
+    return parsed;
+}
+
+fn parseCrlInteger(value: []const u8) Error![]const u8 {
+    var index: usize = 0;
+    const integer = try next(value, &index);
+    if (integer.tag != 0x02 or integer.value.len == 0 or integer.value.len > 20 or
+        index != value.len)
+    {
+        return error.InvalidCertificate;
+    }
+    if ((integer.value[0] & 0x80) != 0) return error.InvalidCertificate;
+    return integer.value;
+}
+
+const ParsedIssuingDistributionPoint = struct {
+    raw: []const u8,
+    indirect_crl: bool,
+};
+
+fn parseIssuingDistributionPoint(value: []const u8) Error!ParsedIssuingDistributionPoint {
+    var value_index: usize = 0;
+    const sequence = try next(value, &value_index);
+    if (sequence.tag != 0x30 or value_index != value.len) return error.InvalidCertificate;
+
+    var indirect = false;
+    var cert_scope_flags: u8 = 0;
+    var index: usize = 0;
+    while (index < sequence.value.len) {
+        const field = try next(sequence.value, &index);
+        switch (field.tag) {
+            0xA0, 0x83 => {},
+            0x81, 0x82, 0x85 => {
+                if (field.value.len != 1) return error.InvalidCertificate;
+                if (field.value[0] != 0) cert_scope_flags += 1;
+            },
+            0x84 => {
+                if (field.value.len != 1) return error.InvalidCertificate;
+                indirect = field.value[0] != 0;
+            },
+            else => return error.InvalidCertificate,
+        }
+    }
+    if (cert_scope_flags > 1) return error.InvalidCertificate;
+    return .{ .raw = sequence.raw, .indirect_crl = indirect };
+}
+
+fn parseCrlEntryExtensions(extensions: []const u8) Error!ParsedCrlEntryExtensions {
+    var parsed = ParsedCrlEntryExtensions{};
+    var index: usize = 0;
+    while (index < extensions.len) {
+        const extension = try next(extensions, &index);
+        if (extension.tag != 0x30) return error.InvalidTag;
+
+        var extension_index: usize = 0;
+        const oid = try next(extension.value, &extension_index);
+        if (oid.tag != 0x06) return error.InvalidTag;
+        var value = try next(extension.value, &extension_index);
+        var critical = false;
+        if (value.tag == 0x01) {
+            if (value.value.len != 1) return error.InvalidCertificate;
+            critical = value.value[0] != 0;
+            value = try next(extension.value, &extension_index);
+        }
+        if (value.tag != 0x04 or extension_index != extension.value.len) {
+            return error.InvalidCertificate;
+        }
+
+        var recognized = true;
+        if (std.mem.eql(u8, oid.value, &oid_certificate_issuer)) {
+            if (!critical or parsed.certificate_issuer != null) return error.InvalidCertificate;
+            parsed.certificate_issuer = try parseCertificateIssuer(value.value);
+        } else if (std.mem.eql(u8, oid.value, &oid_crl_reason)) {
+            if (parsed.reason != null) return error.InvalidCertificate;
+            var reason_index: usize = 0;
+            const enumerated = try next(value.value, &reason_index);
+            if (enumerated.tag != 0x0A or enumerated.value.len != 1 or
+                enumerated.value[0] > 10 or reason_index != value.value.len)
+            {
+                return error.InvalidCertificate;
+            }
+            parsed.reason = enumerated.value[0];
+        } else {
+            recognized = false;
+        }
+        if (critical and !recognized) return error.UnsupportedAlgorithm;
+    }
+    return parsed;
+}
+
+fn parseCertificateIssuer(value: []const u8) Error![]const u8 {
+    var value_index: usize = 0;
+    const names = try next(value, &value_index);
+    if (names.tag != 0x30 or names.value.len == 0 or value_index != value.len) {
+        return error.InvalidCertificate;
+    }
+
+    var issuer_name: ?[]const u8 = null;
+    var index: usize = 0;
+    while (index < names.value.len) {
+        const name = try next(names.value, &index);
+        if (name.tag != 0xA4) continue; // directoryName [4] EXPLICIT Name
+        if (issuer_name != null) return error.InvalidCertificate;
+        var name_index: usize = 0;
+        const directory_name = try next(name.value, &name_index);
+        if (directory_name.tag != 0x30 or name_index != name.value.len) {
+            return error.InvalidCertificate;
+        }
+        issuer_name = directory_name.raw;
+    }
+    return issuer_name orelse error.InvalidCertificate;
+}
+
 /// Parses a DER CertificateList. Only ECDSA-SHA256 signatures are accepted,
-/// matching the certificate parser. Entry extensions are skipped.
+/// matching the certificate parser. Supports direct/indirect and delta CRLs.
 pub fn parseCrl(gpa: std.mem.Allocator, der: []const u8) Error!Crl {
     var outer_index: usize = 0;
     const outer = try next(der, &outer_index);
@@ -924,34 +1125,60 @@ pub fn parseCrl(gpa: std.mem.Allocator, der: []const u8) Error!Crl {
             const serial = try next(entry.value, &inner);
             if (serial.tag != 0x02) return error.InvalidTag;
             const date = try next(entry.value, &inner);
+            var entry_extensions = ParsedCrlEntryExtensions{};
+            if (inner < entry.value.len) {
+                const extensions = try next(entry.value, &inner);
+                if (extensions.tag != 0x30 or inner != entry.value.len) {
+                    return error.InvalidCertificate;
+                }
+                entry_extensions = try parseCrlEntryExtensions(extensions.value);
+            }
             entries[position] = .{
                 .serial = serial.value,
                 .revocation_time = try parseTime(date.tag, date.value),
+                .certificate_issuer = entry_extensions.certificate_issuer,
+                .reason = entry_extensions.reason,
             };
         }
         revoked = entries;
     }
 
-    // crlExtensions [0] EXPLICIT is optional and ignored.
+    var parsed_extensions = ParsedCrlExtensions{};
     if (tbs_index < tbs.value.len) {
-        const extra = try next(tbs.value, &tbs_index);
-        if (extra.tag != 0xA0) return error.InvalidCertificate;
+        const wrapper = try next(tbs.value, &tbs_index);
+        if (wrapper.tag != 0xA0) return error.InvalidCertificate;
+        var wrapper_index: usize = 0;
+        const extensions = try next(wrapper.value, &wrapper_index);
+        if (extensions.tag != 0x30 or wrapper_index != wrapper.value.len) {
+            return error.InvalidCertificate;
+        }
+        parsed_extensions = try parseCrlExtensions(extensions.value);
     }
     if (tbs_index != tbs.value.len) return error.InvalidLength;
+    if (!parsed_extensions.indirect_crl) {
+        for (revoked) |entry| {
+            if (entry.certificate_issuer != null) return error.InvalidCertificate;
+        }
+    }
 
     return .{
         .tbs = tbs.raw,
         .signature = signature_bits.value[1..],
         .issuer_common_name = try findCommonName(issuer.value),
+        .issuer_name = issuer.raw,
         .this_update = this_update_time,
         .next_update = next_update,
+        .crl_number = parsed_extensions.crl_number,
+        .base_crl_number = parsed_extensions.base_crl_number,
+        .issuing_distribution_point = parsed_extensions.issuing_distribution_point,
+        .indirect_crl = parsed_extensions.indirect_crl,
         .revoked = revoked,
     };
 }
 
 /// Runs `validateChain` and then checks every chain element against `crl`.
-/// The CRL must be signed by a certificate in the chain, be current at `now`,
-/// and not list any of the chain's serials.
+/// Direct and indirect CRLs are supported. A delta CRL must be combined with
+/// its base via `validateChainWithCrlAndDelta`.
 pub fn validateChainWithCrl(
     chain: []const Certificate,
     roots: []const Certificate,
@@ -959,24 +1186,94 @@ pub fn validateChainWithCrl(
     crl: Crl,
 ) ChainError!void {
     try validateChain(chain, roots, now);
-
-    const issuer = findByCommonName(chain, crl.issuer_common_name) orelse
-        findByCommonName(roots, crl.issuer_common_name) orelse
-        return error.CrlNameMismatch;
-    if (!crl.verifySignedBy(issuer)) return error.BadSignature;
-    if (!crl.covers(now)) return error.CrlExpired;
+    if (crl.base_crl_number != null) return error.DeltaCrlRequiresBase;
+    _ = try validateCrlSignature(chain, roots, now, crl);
 
     for (chain) |certificate| {
-        if (!std.mem.eql(u8, certificate.issuer_common_name, crl.issuer_common_name)) {
-            continue;
+        if (crl.findEntry(certificate.issuer_name, certificate.serial)) |entry| {
+            if (entry.reason == 8) continue;
+            return error.Revoked;
         }
-        if (crl.isRevoked(certificate.serial) != null) return error.Revoked;
     }
 }
 
-fn findByCommonName(chain: []const Certificate, common_name: []const u8) ?Certificate {
+/// Validates a chain using a complete base CRL plus a delta CRL. The issuer and
+/// scope must match, and CRL numbers must satisfy RFC 5280 section 5.2.4.
+pub fn validateChainWithCrlAndDelta(
+    chain: []const Certificate,
+    roots: []const Certificate,
+    now: i64,
+    base: Crl,
+    delta: Crl,
+) ChainError!void {
+    try validateChain(chain, roots, now);
+    if (base.base_crl_number != null) return error.DeltaCrlRequiresBase;
+    const base_signer = try validateCrlSignature(chain, roots, now, base);
+    const delta_signer = try validateCrlSignature(chain, roots, now, delta);
+
+    if (!std.mem.eql(u8, base.issuer_name, delta.issuer_name) or
+        !std.mem.eql(u8, base_signer.public_key_bits, delta_signer.public_key_bits))
+    {
+        return error.CrlScopeMismatch;
+    }
+    if (base.issuing_distribution_point == null) {
+        if (delta.issuing_distribution_point != null) return error.CrlScopeMismatch;
+    } else {
+        const base_idp = base.issuing_distribution_point.?;
+        const delta_idp = delta.issuing_distribution_point orelse return error.CrlScopeMismatch;
+        if (!std.mem.eql(u8, base_idp, delta_idp)) return error.CrlScopeMismatch;
+    }
+
+    const base_number = base.crl_number orelse return error.CrlNumberMismatch;
+    const delta_number = delta.crl_number orelse return error.CrlNumberMismatch;
+    const base_reference = delta.base_crl_number orelse return error.CrlNumberMismatch;
+    if (compareDerInteger(base_number, base_reference) == .lt or
+        compareDerInteger(base_number, delta_number) != .lt)
+    {
+        return error.CrlNumberMismatch;
+    }
+
     for (chain) |certificate| {
-        if (std.mem.eql(u8, certificate.common_name, common_name)) return certificate;
+        var revoked = false;
+        if (base.findEntry(certificate.issuer_name, certificate.serial)) |entry| {
+            revoked = entry.reason != 8;
+        }
+        if (delta.findEntry(certificate.issuer_name, certificate.serial)) |entry| {
+            revoked = entry.reason != 8;
+        }
+        if (revoked) return error.Revoked;
+    }
+}
+
+fn validateCrlSignature(
+    chain: []const Certificate,
+    roots: []const Certificate,
+    now: i64,
+    crl: Crl,
+) ChainError!Certificate {
+    const issuer = findByName(chain, crl.issuer_name) orelse
+        findByName(roots, crl.issuer_name) orelse
+        return error.CrlNameMismatch;
+    if (!crl.verifySignedBy(issuer)) return error.BadSignature;
+    if (!crl.covers(now)) return error.CrlExpired;
+    return issuer;
+}
+
+fn compareDerInteger(a: []const u8, b: []const u8) std.math.Order {
+    var a_index: usize = 0;
+    while (a_index + 1 < a.len and a[a_index] == 0) a_index += 1;
+    var b_index: usize = 0;
+    while (b_index + 1 < b.len and b[b_index] == 0) b_index += 1;
+    const a_trimmed = a[a_index..];
+    const b_trimmed = b[b_index..];
+    if (a_trimmed.len < b_trimmed.len) return .lt;
+    if (a_trimmed.len > b_trimmed.len) return .gt;
+    return std.mem.order(u8, a_trimmed, b_trimmed);
+}
+
+fn findByName(chain: []const Certificate, name: []const u8) ?Certificate {
+    for (chain) |certificate| {
+        if (std.mem.eql(u8, certificate.subject_name, name)) return certificate;
     }
     return null;
 }
@@ -1790,10 +2087,27 @@ pub const CrlEntry = struct {
     serial: []const u8,
     /// UTCTime string such as `"250501000000Z"`.
     revocation_time: []const u8,
+    /// Adds a critical CertificateIssuer extension with this CN.
+    certificate_issuer_common_name: ?[]const u8 = null,
+    /// Adds a non-critical CRLReason extension; 8 means removeFromCRL.
+    reason: ?u8 = null,
+};
+
+pub const CrlBuildOptions = struct {
+    issuer_common_name: []const u8,
+    this_update: []const u8,
+    next_update: []const u8,
+    entries: []const CrlEntry = &.{},
+    /// DER INTEGER value without tag/length.
+    crl_number: ?[]const u8 = null,
+    /// DeltaCRLIndicator BaseCRLNumber; requires `crl_number`.
+    base_crl_number: ?[]const u8 = null,
+    /// Emits IssuingDistributionPoint with indirectCRL TRUE.
+    indirect_crl: bool = false,
 };
 
 /// Builds a v2 CRL signed by `issuer_key`. `this_update` and `next_update`
-/// are UTCTime strings; entry extensions and CRL extensions are not emitted.
+/// are UTCTime strings. This compatibility wrapper emits no CRL extensions.
 pub fn buildCrl(
     gpa: std.mem.Allocator,
     issuer_key: EcdsaKeyPair,
@@ -1802,28 +2116,117 @@ pub fn buildCrl(
     next_update: []const u8,
     entries: []const CrlEntry,
 ) Error![]u8 {
+    return buildCrlWithOptions(gpa, issuer_key, .{
+        .issuer_common_name = issuer_common_name,
+        .this_update = this_update,
+        .next_update = next_update,
+        .entries = entries,
+    });
+}
+
+pub fn buildCrlWithOptions(
+    gpa: std.mem.Allocator,
+    issuer_key: EcdsaKeyPair,
+    options: CrlBuildOptions,
+) Error![]u8 {
+    if (options.base_crl_number != null and options.crl_number == null) {
+        return error.InvalidCertificate;
+    }
+    if (options.crl_number) |number| try validateCrlNumber(number);
+    if (options.base_crl_number) |number| try validateCrlNumber(number);
+
     var tbs: std.ArrayList(u8) = .empty;
     defer tbs.deinit(gpa);
 
     try appendTlv(gpa, &tbs, 0x02, &[_]u8{0x01}); // v2
     try tbs.appendSlice(gpa, &sig_alg_der);
-    try appendName(gpa, &tbs, issuer_common_name);
-    try appendTlv(gpa, &tbs, 0x17, this_update);
-    try appendTlv(gpa, &tbs, 0x17, next_update);
+    try appendName(gpa, &tbs, options.issuer_common_name);
+    try appendTlv(gpa, &tbs, 0x17, options.this_update);
+    try appendTlv(gpa, &tbs, 0x17, options.next_update);
 
-    if (entries.len > 0) {
+    if (options.entries.len > 0) {
         var list: std.ArrayList(u8) = .empty;
         defer list.deinit(gpa);
-        for (entries) |entry| {
+        for (options.entries) |entry| {
+            if (!options.indirect_crl and entry.certificate_issuer_common_name != null) {
+                return error.InvalidCertificate;
+            }
+            if (entry.reason) |reason| {
+                if (reason > 10) return error.InvalidCertificate;
+            }
             var one: std.ArrayList(u8) = .empty;
             defer one.deinit(gpa);
             try appendTlv(gpa, &one, 0x02, entry.serial);
             try appendTlv(gpa, &one, 0x17, entry.revocation_time);
-            const entry_der = try encodeTlv(gpa, 0x30, one.items);
-            defer gpa.free(entry_der);
-            try list.appendSlice(gpa, entry_der);
+
+            var entry_extensions: std.ArrayList(u8) = .empty;
+            defer entry_extensions.deinit(gpa);
+            if (entry.certificate_issuer_common_name) |common_name| {
+                var directory_name: std.ArrayList(u8) = .empty;
+                defer directory_name.deinit(gpa);
+                try appendName(gpa, &directory_name, common_name);
+                var names_content: std.ArrayList(u8) = .empty;
+                defer names_content.deinit(gpa);
+                try appendTlv(gpa, &names_content, 0xA4, directory_name.items);
+                const names_der = try encodeTlv(gpa, 0x30, names_content.items);
+                defer gpa.free(names_der);
+                try appendExtension(
+                    gpa,
+                    &entry_extensions,
+                    &oid_certificate_issuer,
+                    true,
+                    names_der,
+                );
+            }
+            if (entry.reason) |reason| {
+                const reason_der = try encodeTlv(gpa, 0x0A, &[_]u8{reason});
+                defer gpa.free(reason_der);
+                try appendExtension(gpa, &entry_extensions, &oid_crl_reason, false, reason_der);
+            }
+            if (entry_extensions.items.len > 0) {
+                try appendTlv(gpa, &one, 0x30, entry_extensions.items);
+            }
+            try appendTlv(gpa, &list, 0x30, one.items);
         }
         try appendTlv(gpa, &tbs, 0x30, list.items);
+    }
+
+    var crl_extensions: std.ArrayList(u8) = .empty;
+    defer crl_extensions.deinit(gpa);
+    if (options.crl_number) |number| {
+        const number_der = try encodeTlv(gpa, 0x02, number);
+        defer gpa.free(number_der);
+        try appendExtension(gpa, &crl_extensions, &oid_crl_number, false, number_der);
+    }
+    if (options.base_crl_number) |number| {
+        const number_der = try encodeTlv(gpa, 0x02, number);
+        defer gpa.free(number_der);
+        try appendExtension(
+            gpa,
+            &crl_extensions,
+            &oid_delta_crl_indicator,
+            true,
+            number_der,
+        );
+    }
+    if (options.indirect_crl) {
+        var idp_content: std.ArrayList(u8) = .empty;
+        defer idp_content.deinit(gpa);
+        try appendTlv(gpa, &idp_content, 0x84, &[_]u8{0xFF});
+        const idp_der = try encodeTlv(gpa, 0x30, idp_content.items);
+        defer gpa.free(idp_der);
+        try appendExtension(
+            gpa,
+            &crl_extensions,
+            &oid_issuing_distribution_point,
+            true,
+            idp_der,
+        );
+    }
+    if (crl_extensions.items.len > 0) {
+        const extensions_der = try encodeTlv(gpa, 0x30, crl_extensions.items);
+        defer gpa.free(extensions_der);
+        try appendTlv(gpa, &tbs, 0xA0, extensions_der);
     }
 
     const tbs_der = try encodeTlv(gpa, 0x30, tbs.items);
@@ -1845,6 +2248,15 @@ pub fn buildCrl(
     try appendTlv(gpa, &body, 0x03, signature_bits.items);
 
     return encodeTlv(gpa, 0x30, body.items);
+}
+
+fn validateCrlNumber(number: []const u8) Error!void {
+    if (number.len == 0 or number.len > 20 or (number[0] & 0x80) != 0) {
+        return error.InvalidCertificate;
+    }
+    if (number.len > 1 and number[0] == 0 and (number[1] & 0x80) == 0) {
+        return error.InvalidCertificate;
+    }
 }
 
 pub const OcspSingleResponseInput = struct {
@@ -2809,5 +3221,176 @@ test "OCSP basic responses verify status, CertID and freshness" {
     try std.testing.expectError(
         error.UnsuccessfulOcspResponse,
         try_later.verifyForCertificate(good, root, now),
+    );
+}
+
+test "indirect delta CRLs merge base revocation state" {
+    const gpa = std.testing.allocator;
+    var threaded: std.Io.Threaded = .init(gpa, .{});
+    defer threaded.deinit();
+    const io = threaded.io();
+
+    const root_key = EcdsaKeyPair.generate(io);
+    const intermediate_key = EcdsaKeyPair.generate(io);
+    const leaf_key = EcdsaKeyPair.generate(io);
+    const now = try parseTime(0x17, "250601000000Z");
+
+    const root_der = try buildSignedP256(gpa, root_key, root_key, .{
+        .issuer_common_name = "root",
+        .subject_common_name = "root",
+        .serial = &[_]u8{0x90},
+        .not_before = "200101000000Z",
+        .not_after = "400101000000Z",
+        .is_ca = true,
+        .path_len = 1,
+        .key_usage = KeyUsage.key_cert_sign | KeyUsage.crl_sign,
+    });
+    defer gpa.free(root_der);
+    const root = try parse(root_der);
+
+    const intermediate_der = try buildSignedP256(gpa, intermediate_key, root_key, .{
+        .issuer_common_name = "root",
+        .subject_common_name = "intermediate",
+        .serial = &[_]u8{0x91},
+        .not_before = "250101000000Z",
+        .not_after = "300101000000Z",
+        .is_ca = true,
+        .path_len = 0,
+        .key_usage = KeyUsage.key_cert_sign,
+    });
+    defer gpa.free(intermediate_der);
+    const intermediate = try parse(intermediate_der);
+
+    const leaf_a_der = try buildSignedP256(gpa, leaf_key, intermediate_key, .{
+        .issuer_common_name = "intermediate",
+        .subject_common_name = "leaf a",
+        .serial = &[_]u8{0x92},
+        .not_before = "250401000000Z",
+        .not_after = "250801000000Z",
+    });
+    defer gpa.free(leaf_a_der);
+    const leaf_a = try parse(leaf_a_der);
+
+    const leaf_b_der = try buildSignedP256(gpa, leaf_key, intermediate_key, .{
+        .issuer_common_name = "intermediate",
+        .subject_common_name = "leaf b",
+        .serial = &[_]u8{0x93},
+        .not_before = "250401000000Z",
+        .not_after = "250801000000Z",
+    });
+    defer gpa.free(leaf_b_der);
+    const leaf_b = try parse(leaf_b_der);
+
+    const chain_a = [_]Certificate{ leaf_a, intermediate, root };
+    const chain_b = [_]Certificate{ leaf_b, intermediate, root };
+    const roots = [_]Certificate{root};
+
+    const base_entries = [_]CrlEntry{.{
+        .serial = &[_]u8{0x92},
+        .revocation_time = "250520000000Z",
+        .certificate_issuer_common_name = "intermediate",
+        .reason = 1,
+    }};
+    const base_der = try buildCrlWithOptions(gpa, root_key, .{
+        .issuer_common_name = "root",
+        .this_update = "250501000000Z",
+        .next_update = "250701000000Z",
+        .entries = &base_entries,
+        .crl_number = &[_]u8{0x01},
+        .indirect_crl = true,
+    });
+    defer gpa.free(base_der);
+    var base_crl = try parseCrl(gpa, base_der);
+    defer base_crl.deinit(gpa);
+
+    try std.testing.expect(base_crl.indirect_crl);
+    try std.testing.expect(base_crl.issuing_distribution_point != null);
+    try std.testing.expectEqual(@as(?u8, 1), base_crl.revoked[0].reason);
+    try std.testing.expect(base_crl.revoked[0].certificate_issuer != null);
+    try std.testing.expectEqualSlices(u8, intermediate.subject_name, base_crl.revoked[0].certificate_issuer.?);
+    try std.testing.expectError(
+        error.Revoked,
+        validateChainWithCrl(&chain_a, &roots, now, base_crl),
+    );
+
+    const delta_entries = [_]CrlEntry{
+        .{
+            .serial = &[_]u8{0x92},
+            .revocation_time = "250525000000Z",
+            .certificate_issuer_common_name = "intermediate",
+            .reason = 8, // removeFromCRL
+        },
+        .{
+            .serial = &[_]u8{0x93},
+            .revocation_time = "250526000000Z",
+            .certificate_issuer_common_name = "intermediate",
+            .reason = 1,
+        },
+    };
+    const delta_der = try buildCrlWithOptions(gpa, root_key, .{
+        .issuer_common_name = "root",
+        .this_update = "250527000000Z",
+        .next_update = "250701000000Z",
+        .entries = &delta_entries,
+        .crl_number = &[_]u8{0x02},
+        .base_crl_number = &[_]u8{0x01},
+        .indirect_crl = true,
+    });
+    defer gpa.free(delta_der);
+    var delta_crl = try parseCrl(gpa, delta_der);
+    defer delta_crl.deinit(gpa);
+    try std.testing.expectEqualSlices(u8, &[_]u8{0x02}, delta_crl.crl_number.?);
+    try std.testing.expectEqualSlices(u8, &[_]u8{0x01}, delta_crl.base_crl_number.?);
+    try std.testing.expectEqual(@as(?u8, 8), delta_crl.revoked[0].reason);
+
+    try std.testing.expectError(
+        error.DeltaCrlRequiresBase,
+        validateChainWithCrl(&chain_a, &roots, now, delta_crl),
+    );
+    try validateChainWithCrlAndDelta(&chain_a, &roots, now, base_crl, delta_crl);
+    try std.testing.expectError(
+        error.Revoked,
+        validateChainWithCrlAndDelta(&chain_b, &roots, now, base_crl, delta_crl),
+    );
+
+    const wrong_number_der = try buildCrlWithOptions(gpa, root_key, .{
+        .issuer_common_name = "root",
+        .this_update = "250527000000Z",
+        .next_update = "250701000000Z",
+        .entries = &delta_entries,
+        .crl_number = &[_]u8{0x02},
+        .base_crl_number = &[_]u8{0x03},
+        .indirect_crl = true,
+    });
+    defer gpa.free(wrong_number_der);
+    var wrong_number = try parseCrl(gpa, wrong_number_der);
+    defer wrong_number.deinit(gpa);
+    try std.testing.expectError(
+        error.CrlNumberMismatch,
+        validateChainWithCrlAndDelta(&chain_a, &roots, now, base_crl, wrong_number),
+    );
+
+    const direct_base_der = try buildCrlWithOptions(gpa, root_key, .{
+        .issuer_common_name = "root",
+        .this_update = "250501000000Z",
+        .next_update = "250701000000Z",
+        .crl_number = &[_]u8{0x01},
+    });
+    defer gpa.free(direct_base_der);
+    var direct_base = try parseCrl(gpa, direct_base_der);
+    defer direct_base.deinit(gpa);
+    try std.testing.expectError(
+        error.CrlScopeMismatch,
+        validateChainWithCrlAndDelta(&chain_a, &roots, now, direct_base, delta_crl),
+    );
+
+    const tampered = try gpa.dupe(u8, delta_der);
+    defer gpa.free(tampered);
+    tampered[delta_der.len - 1] ^= 0x01;
+    var bad_delta = try parseCrl(gpa, tampered);
+    defer bad_delta.deinit(gpa);
+    try std.testing.expectError(
+        error.BadSignature,
+        validateChainWithCrlAndDelta(&chain_a, &roots, now, base_crl, bad_delta),
     );
 }

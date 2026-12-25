@@ -60,7 +60,8 @@ zig build verify
 - 源码：`src/rtc/sdp.zig`、`stun.zig`、`ice.zig`、`turn*.zig`、
   `dtls.zig`、`x509.zig`、`srtp.zig`
 - 课程：`ch07/02_sdp`、`ch07/03_stun`、`ch07/21_ice_udp`、
-  `ch07/22_turn_relay`、`ch07/19_dtls_chain`、`ch07/14_srtp_gcm`
+  `ch07/22_turn_relay`、`ch07/19_dtls_chain`、`ch07/31_crl_indirect`、
+  `ch07/14_srtp_gcm`
 - 重点：协议基线版本、属性对齐、完整性覆盖范围、密钥生命周期和降级路径。
 - 退出标准：能指出每个协议的 RFC 章节、线格式、已知缺口和测试向量。
 
