@@ -20,9 +20,9 @@
 //! This covers Refresh, permissions, ChannelBind, Connect (including pending
 //! and completed async responses) and ConnectionBind; retransmissions replay
 //! the original bytes without repeating side effects. Successful Allocate
-//! responses remain available for the allocation lifetime. Not implemented:
-//! TLS on the control connection and incoming peer connections in the lesson
-//! runtime (the state machine exposes `incomingPeer`).
+//! responses remain available for the allocation lifetime. Incoming TCP peers
+//! are exercised end-to-end by `ch07/32_turn_incoming`. Not implemented: TLS on
+//! the control connection.
 
 const std = @import("std");
 const stun = @import("stun.zig");

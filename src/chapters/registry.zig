@@ -285,6 +285,11 @@ pub const all = [_]Lesson{
         .run = @import("ch07/crl_indirect.zig").run,
     },
     .{
+        .name = "ch07/32_turn_incoming",
+        .title = "TURN incoming TCP peer runtime",
+        .run = @import("ch07/turn_incoming.zig").run,
+    },
+    .{
         .name = "ch08/01_congestion",
         .title = "Congestion control (delay + loss)",
         .run = @import("ch08/congestion.zig").run,

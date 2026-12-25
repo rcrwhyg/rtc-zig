@@ -172,7 +172,9 @@ ICE 候选类型：host、srflx、prflx、relay。优先级与配对检查是重
 
 **事务缓存**：`turn_server.zig` 对所有已认证请求维护 40 秒、最多 1024 条的缓存，键为 5-tuple、transaction ID、method 与请求指纹。相同事务重放原响应且不重复副作用；Refresh(0) 删除 allocation 后仍可重放；Connect 在 pending 期间收到同事务重传不会再开连接，`connectResult` 完成后重放成功/失败响应。不同请求复用同一 transaction ID 返回 400。
 
-**边界**：TURN 控制连接未用 TLS，入站 peer 连接只在状态机（`incomingPeer`）中提供、课程未铺进站运行；非长期凭据机制与 SASLprep 也未做。ICE 尚未做 TURN 候选的自动收集与常驻事件循环（检查仍由课程脚本驱动）。SCTP 的 AUTH 密钥管理 chunk（HMAC ID 0）未处理，假设密钥由外部预共享；PMTU 用二分探测而非真实 ICMP 反馈。这些都在 `doc/status.md` 的已知问题表中。
+**入站 TCP peer**（`ch07/32_turn_incoming`）：peer 主动连接 TCP relay 地址，服务器在 permission 存在时生成 pending 连接并向控制连接发送 ConnectionAttempt；客户端用第二条 TCP 连接发送 ConnectionBind，随后双向原始字节直接转发。该课程使用真实 loopback TCP，而不是仅调用状态机函数。
+
+**边界**：TURN 控制连接未用 TLS；非长期凭据机制与 SASLprep 也未做。ICE 尚未做 TURN 候选的自动收集与常驻事件循环（检查仍由课程脚本驱动）。SCTP 的 AUTH 密钥管理 chunk（HMAC ID 0）未处理，假设密钥由外部预共享；PMTU 用二分探测而非真实 ICMP 反馈。这些都在 `doc/status.md` 的已知问题表中。
 
 ### 2.4 RTP/RTCP/SCTP
 

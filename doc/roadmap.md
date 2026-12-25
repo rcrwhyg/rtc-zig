@@ -10,7 +10,7 @@
 | 项目 | 当前事实 |
 |------|----------|
 | Zig `0.17.1` 工具链 | 官方稳定版；`.zigversion`、`build.zig.zon`、技能与文档统一 |
-| 构建与测试 | 135 个 Zig 文件；63 门课程；404 个测试声明；`zig build verify` 通过 |
+| 构建与测试 | 136 个 Zig 文件；64 门课程；404 个测试声明；`zig build verify` 通过 |
 | 源码覆盖 | 外部参考仓库包含 `Common/` 和 `ch01`-`ch04`；`ch04` 仅枚举音频设备。Zig 参考主线覆盖可核对源码，并以明确标注的原创实验补足平台、预处理和目录第 5-10 章主题 |
 | macOS | 主机测试、格式、CLI 冒烟、平台降级与 Windows 交叉编译通过；原生采集/音频仍是 stub |
 | Windows x64 | 有 Media Foundation、WASAPI、固定 SHA-256 的 OpenH264 路径；已配置原生 CI 冒烟，待下一次 Actions 实测确认 |
@@ -227,7 +227,7 @@ CI 的移动端任务只证明纯 Zig 代码可为目标编译。浏览器 WebRT
 
 已完成：
 
-- Zig `0.17.1`、135 个 Zig 文件、63 门课程、404 个测试声明；本机 `zig build verify`
+- Zig `0.17.1`、136 个 Zig 文件、64 门课程、404 个测试声明；本机 `zig build verify`
   通过，ReleaseSafe/ReleaseFast 测试通过，Windows 交叉编译和 Android/iOS
   `compile-check` 通过。
 - P0 协议加固：TURN channel 范围收敛到 `0x4000..0x4FFF`，成功 Allocate 按事务
@@ -257,7 +257,7 @@ python3 tools/check_rfc_status.py --offline
 | ID | 工作项 | 完成条件 |
 |----|--------|----------|
 | `P1-X509` | X.509 约束与撤销补齐（核心完成） | IPv6 SAN、nameConstraints、basic OCSP、间接/delta CRL（CRLNumber/DeltaCRLIndicator/IDP/CertificateIssuer/removeFromCRL）完成并由 OpenSSL 复核；后续独立项：OCSP 委托 responder/EKU/RFC 9654 Nonce/HTTP、directoryName constraints |
-| `P1-TURN` | 控制连接 TLS、完整入站 peer 运行时、通用事务缓存（进行中） | 通用 40 秒/1024 条事务缓存、请求指纹冲突、pending/完成 Connect 重放、Refresh(0) 后重放已完成；剩余 TLS 传输适配层与故障路径、入站 peer 课程闭环 |
+| `P1-TURN` | 控制连接 TLS、完整入站 peer 运行时、通用事务缓存（进行中） | 通用 40 秒/1024 条事务缓存、pending/完成 Connect 重放、Refresh(0) 后重放、真实 loopback 入站 peer 课程（`ch07/32_turn_incoming`）已完成；剩余 TLS 传输适配层与故障路径 |
 | `P1-SCTP` | I-DATA、AUTH 密钥管理（HMAC ID 0）、按路径 SACK/cwnd、Incoming SSN Reset | 分片/重组/丢弃/重传/密钥轮换和路径切换测试；与现有 DATA/AUTH 路径共存 |
 | `P1-SRTP` | `KeySchedule` 自动接入 `Context`；明确 AES-f8 边界 | 跨 KDR interval、乱序、旧包拒绝和自动索引选钥测试；AES-f8 要么实现，要么在 API/文档明确不支持 |
 | `P1-ICE` | 常驻事件循环、consent 调度、TURN 候选自动收集 | 时间由调用方注入的可测试事件循环；候选收集与 TURN 失败回退；现有 loopback 课程迁移到新调度器 |

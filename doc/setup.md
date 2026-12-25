@@ -91,6 +91,7 @@ ch07/28_sctp_auth
 ch07/29_sctp_paths
 ch07/30_sctp_reconfig
 ch07/31_crl_indirect
+ch07/32_turn_incoming
 ch08/01_congestion
 ch08/02_jitter_buffer
 ch08/03_recovery
@@ -171,7 +172,7 @@ git clone https://github.com/rcrwhyg/rtc-zig.git
 cd rtc-zig
 zig version                    # 0.17.1；brew 若不是这个版本，用 ziglang.org tarball 或 zigup 0.17.1
 zig build verify               # 404/404 + fmt-check + CLI 冒烟
-zig build run -- list | grep -c '^  ch'   # 63
+zig build run -- list | grep -c '^  ch'   # 64
 ```
 
 2026-12-25 已在 macOS 实测：404/404 测试通过，`zig build verify` 通过，

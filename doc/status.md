@@ -12,7 +12,7 @@
 
 ## 现在在哪
 
-项目共 135 个 Zig 文件、63 门课程、404 个测试声明。macOS + Zig 0.17.1 已实测：
+项目共 136 个 Zig 文件、64 门课程、404 个测试声明。macOS + Zig 0.17.1 已实测：
 
 - `zig build test --summary all`：404/404 通过；
 - `zig build test -Doptimize=ReleaseSafe` 与 `ReleaseFast`：通过；
@@ -64,7 +64,7 @@ git log -1 --oneline
 
 ```sh
 zig build verify               # 404/404 + fmt-check + CLI 冒烟
-zig build run -- list | grep -c '^  ch'   # 63
+zig build run -- list | grep -c '^  ch'   # 64
 zig build -Dtarget=x86_64-windows
 ```
 
@@ -85,10 +85,11 @@ zig build -Dtarget=x86_64-windows
    （CRLNumber、DeltaCRLIndicator、IssuingDistributionPoint、CertificateIssuer、
    reasonCode/removeFromCRL）都有测试并通过 OpenSSL 复核；`ch07/31_crl_indirect`
    已加入课程清单。OCSP 委托 responder/EKU、Nonce（RFC 9654）、HTTP 与
-   directoryName constraints 作为独立后续项。`P1-TURN` 的通用事务缓存已完成：
-   40 秒/1024 条上限、5-tuple + transaction ID + method + 请求指纹、pending/完成
-   Connect 重放、Refresh(0) 删除后重放；当前继续推进控制连接 TLS 与完整入站 peer
-   运行时。
+   directoryName constraints 作为独立后续项。`P1-TURN` 的通用事务缓存和入站 peer
+   运行时已完成：缓存支持 40 秒/1024 条上限、请求指纹冲突、pending/完成 Connect
+   重放、Refresh(0) 后重放；`ch07/32_turn_incoming` 在真实 TCP loopback 上跑通
+   permission、ConnectionAttempt、ConnectionBind 和双向原始字节。当前 `P1-TURN`
+   只剩控制连接 TLS。
 - 按 `rtc-protocol-engineering`（若已安装）与 `doc/rfc/README.md` 工作；同步更新
   `doc/rfc/media-security.md`、`doc/rtc/advanced.md`、本文件、课程表和 roadmap。
   任何偏差明确记录，不静默修改。
@@ -317,7 +318,7 @@ SCTP 实测（`ch07/09_sctp`）：INIT/INIT-ACK 各 52 B（tag `0xa1a1a1a1` / `0
 26. `rtc/turn.zig` 的 stateless nonce（24 字符 hex，HMAC 截断）、EVEN-PORT/RESERVATION-TOKEN、Connect/ConnectionBind/ConnectionAttempt 编解码；`rtc/turn_server.zig` 的多用户密钥、401/438/441/486/442、配额、偶数端口预留、RFC 6062 连接状态机；`ch07/26_turn_auth`、`ch07/27_turn_tcp`。
 27. `rtc/sctp.zig` 的 AUTH chunk（RFC 4895）、Keyring、HEARTBEAT-ACK、add-streams；`rtc/sctp_runtime.zig` 的 `PathMtu`、`Path`/`PathSet`、`applyOutgoingReset`/流上限；`ch07/28_sctp_auth`、`ch07/29_sctp_paths`、`ch07/30_sctp_reconfig`。MAC 用 `tools/sctp_auth_vectors.py` 独立复算。
 
-**目录第 7 章主题的项目课程主线已可运行**。运行时已补齐：ICE 的 UDP/角色冲突/consent/restart/TCP 候选、TURN 中继/认证/配额/EVEN-PORT/TCP allocation、SCTP 拥塞控制/重传定时器/流复位/FORWARD-TSN/AUTH/多路径/PMTU/add-streams，以及 X.509 IPv4/IPv6 SAN、nameConstraints、basic OCSP、间接 CRL 与 delta CRL。当前仍需补齐 TURN 控制连接 TLS 与入站 peer 运行时、SCTP I-DATA/AUTH 密钥管理 chunk，以及 OCSP 委托 responder/Nonce/HTTP。
+**目录第 7 章主题的项目课程主线已可运行**。运行时已补齐：ICE 的 UDP/角色冲突/consent/restart/TCP 候选、TURN 中继/认证/配额/EVEN-PORT/TCP allocation/事务缓存/入站 TCP peer、SCTP 拥塞控制/重传定时器/流复位/FORWARD-TSN/AUTH/多路径/PMTU/add-streams，以及 X.509 IPv4/IPv6 SAN、nameConstraints、basic OCSP、间接 CRL 与 delta CRL。当前仍需补齐 TURN 控制连接 TLS、SCTP I-DATA/AUTH 密钥管理 chunk，以及 OCSP 委托 responder/Nonce/HTTP。
 
 **目录第 9-10 章主题的项目课程已可运行**
 
@@ -348,7 +349,7 @@ git clone https://github.com/rcrwhyg/rtc-zig.git
 cd rtc-zig
 zig version                  # 必须是 0.17.1，见 .zigversion
 zig build verify             # 404/404 + fmt-check + CLI 冒烟
-zig build run -- list        # 应列出 63 门课程
+zig build run -- list        # 应列出 64 门课程
 ```
 
 然后把 **`rtc-zig` 目录本身**作为编辑器工作区根目录（不是它的父目录），否则 `AGENTS.md` 与项目专属的 `.agents/skills/rtc-chapter` 不会生效。
@@ -379,7 +380,7 @@ zig build run -- list        # 应列出 63 门课程
 | DEFLATE 压缩结果不与 zlib 逐字节相同 | 位流允许不同块划分；以互相解压验证 | `doc/rtc/advanced.md` 1.1 |
 | STUN/TURN 已支持长期凭据、nonce 生命周期、多用户、Allocate 重放与通用事务缓存 | 非长期凭据机制与 SASLprep 未实现；40 秒缓存仅驻留单个 Server 实例，重启后会丢失 | `src/rtc/stun.zig` 顶部、`src/rtc/turn_server.zig` 顶部 |
 | ICE 已支持真实 UDP、角色冲突、consent、restart 与 TCP 候选 | TURN 候选的自动收集与常驻事件循环未做；检查仍由课程脚本驱动 | `src/rtc/ice.zig` 顶部 |
-| TURN 已支持 UDP 中继、认证/配额、EVEN-PORT、TCP allocation 与通用事务缓存 | 控制连接未用 TLS；入站 peer 连接只有状态机（`incomingPeer`），课程未铺进站运行时；权限按 IP 存储 | `src/rtc/turn_server.zig` 顶部 |
+| TURN 已支持 UDP 中继、认证/配额、EVEN-PORT、TCP allocation、通用事务缓存与入站 peer | 控制连接未用 TLS；权限按 IP 存储 | `src/rtc/turn_server.zig` 顶部 |
 | 重复 Allocate 与 channel 范围已对齐 RFC 8656/RFC 7983 | 同事务重传精确重放原成功响应；不同事务返回 437；channel 仅允许 `0x4000..0x4FFF`，`0x5000..0xFFFF` 拒绝 | `src/rtc/turn.zig`、`src/rtc/turn_server.zig` |
 | SCTP 已有发送端运行时 | 单路径、无 I-DATA；AUTH 只支持预共享密钥（HMAC ID 0 密钥管理未处理）；PMTU 用二分探针而非 ICMP | `src/rtc/sctp_runtime.zig` 顶部 |
 | SCTP 已实现流复位与 FORWARD-TSN | 只做 OUT-REQ/RESP；IN-REQ 只编解码，SSN/TSN 重置与增加流已在运行时提供 | `src/rtc/sctp.zig` 顶部 |

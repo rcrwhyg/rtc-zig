@@ -80,6 +80,7 @@ project-original implementation rather than a claim about the book's text.
 | TOC ch7 TURN auth | ready (401/438/441/486/442, quotas, EVEN-PORT, reservation token) |
 | TOC ch7 TURN over TCP | ready (RFC 6062 Connect, ConnectionBind, raw relay) |
 | TURN transaction cache | ready (40-second/1024-entry cache, request fingerprint, Refresh(0) and pending/completed Connect replay) |
+| TURN incoming TCP peer | ready (real loopback ConnectionAttempt, ConnectionBind and bidirectional raw bytes) |
 | TOC ch7 SCTP AUTH | ready (RFC 4895 SHA-1/SHA-256, keyring, tamper detection) |
 | TOC ch7 SCTP paths | ready (heartbeats, RTT election, failover, PMTU probes) |
 | TOC ch7 SCTP re-config | ready (add streams, SSN reset, Last TSN) |
@@ -97,7 +98,7 @@ project-original implementation rather than a claim about the book's text.
 | Colour matrices and I420 geometry | ready (BT.601/709 limited+full, plus exact 20-bit paths; BT.709 full is an extension) |
 | Format conversion (BGR24, YUY2, I420) | ready |
 | Reference coverage | the upstream repository contains `Common/` and `ch01`-`ch04`; `ch04` only enumerates audio devices. All Zig lesson IDs are project-defined, with source-port, replacement, and original work explicitly distinguished in the chapter map |
-| Implemented lessons | 63 lessons and 404 test declarations; macOS Zig 0.17.1 `zig build verify` verified |
+| Implemented lessons | 64 lessons and 404 test declarations; macOS Zig 0.17.1 `zig build verify` verified |
 | Platform runtime | Windows has Media Foundation, WASAPI, and hash-pinned OpenH264; macOS/Linux run pure-Zig modules; Android/iOS are compile-check only |
 | Protocol completeness | teaching subsets with explicit gaps tracked in [`doc/rfc/README.md`](doc/rfc/README.md) and the roadmap |
 | AI collaboration and RFC map | ready (`AGENTS.md`, project skills, learning path, `doc/rfc/`) |
