@@ -5,6 +5,7 @@
 > 代码断点：第 1-4 章参考主线已建立（含标准库替代、平台替换和明确缺口），
 > 第 5-10 章为原创 Zig 教学实现；第 7 章运行时扩展、AI 协作、学习路线、RFC
 > 索引、macOS 构建、GitHub 开源准备、跨平台 CI 和 P0 协议安全加固已拉通。
+> Rivulet 强参考/未来强依赖边界已固化到 `doc/architecture/rivulet.md`。
 > 最新提交：以 `git log -1 --oneline` 为准。公开主线为 GitHub
 > <https://github.com/rcrwhyg/rtc-zig>；Codeup 保留完整历史作为历史远端，
 > GitHub 使用独立、干净的初始历史。
@@ -12,9 +13,9 @@
 
 ## 现在在哪
 
-项目共 136 个 Zig 文件、64 门课程、404 个测试声明。macOS + Zig 0.17.1 已实测：
+项目共 137 个 Zig 文件、64 门课程、406 个测试声明。macOS + Zig 0.17.1 已实测：
 
-- `zig build test --summary all`：404/404 通过；
+- `zig build test --summary all`：406/406 通过；
 - `zig build test -Doptimize=ReleaseSafe` 与 `ReleaseFast`：通过；
 - `zig build verify`：测试、格式、课程清单和四个平台无关冒烟课程通过；
 - `zig build -Dtarget=x86_64-windows`：通过；
@@ -31,7 +32,12 @@ AI 协作入口现在是 `AGENTS.md` + `doc/ai/collaboration.md`。仓库内只�
 “项目规则、项目技能、全局技能”三份指令漂移。学习路线见
 `doc/learning/README.md`，协议基线见 `doc/rfc/`。P0 已完成 TURN channel/437/
 事务重放、外部输入 panic 清理和 OpenH264 固定哈希加载边界；当前进入“补齐
-运行时缺口，再做标准迁移”的阶段。
+教学协议基线和上游候选，再做标准迁移”的阶段。
+
+流媒体/RTC 生产职责归 Rivulet；本仓库现有 RTC 实现按 `teaching-only` 或
+`upstream-candidate` 管理。当前没有 Rivulet 构建依赖，也不允许使用本地路径
+依赖；下一主任务继续按 [`architecture/rivulet.md`](architecture/rivulet.md) 的
+边界先做教学/向量与归属判断，Rivulet 发布可复用包后再锁定 `url + hash`。
 
 完成度口径与支持矩阵以 [`roadmap.md`](roadmap.md) 为准：✅ 只表示模块/课程有
 实现和测试证据，不表示完整 RFC 一致性或所有平台原生运行。外部参考仓库有
@@ -63,7 +69,7 @@ git log -1 --oneline
 2. 首次验证：
 
 ```sh
-zig build verify               # 404/404 + fmt-check + CLI 冒烟
+zig build verify               # 406/406 + fmt-check + CLI 冒烟
 zig build run -- list | grep -c '^  ch'   # 64
 zig build -Dtarget=x86_64-windows
 ```
@@ -85,18 +91,19 @@ zig build -Dtarget=x86_64-windows
    （CRLNumber、DeltaCRLIndicator、IssuingDistributionPoint、CertificateIssuer、
    reasonCode/removeFromCRL）都有测试并通过 OpenSSL 复核；`ch07/31_crl_indirect`
    已加入课程清单。OCSP 委托 responder/EKU、Nonce（RFC 9654）、HTTP 与
-   directoryName constraints 作为独立后续项。`P1-TURN` 的通用事务缓存和入站 peer
-   运行时已完成：缓存支持 40 秒/1024 条上限、请求指纹冲突、pending/完成 Connect
-   重放、Refresh(0) 后重放；`ch07/32_turn_incoming` 在真实 TCP loopback 上跑通
-   permission、ConnectionAttempt、ConnectionBind 和双向原始字节。当前 `P1-TURN`
-   只剩控制连接 TLS。
+   directoryName constraints 作为独立后续项。`P1-TURN` 核心已完成：通用事务缓存、
+   真实 loopback 入站 peer、最小 TLS 1.2 控制连接（C02B/X25519/P256/AES-GCM）
+   均已实现；TLS server 通过 OpenSSL `s_client` 互通并由 TURN Allocate over TLS
+   测试覆盖。下一主任务切换到 `P1-SCTP`（I-DATA、AUTH 密钥管理、多路径与
+   Incoming SSN Reset）；该任务按 Rivulet 边界先标注教学/上游归属，不把本仓库
+   扩成第二套生产 SCTP 栈。
 - 按 `rtc-protocol-engineering`（若已安装）与 `doc/rfc/README.md` 工作；同步更新
   `doc/rfc/media-security.md`、`doc/rtc/advanced.md`、本文件、课程表和 roadmap。
   任何偏差明确记录，不静默修改。
 
 | 项目 | 状态 |
 |------|------|
-| Zig 0.17.1 工程、CLI、测试、格式化 | ✅ macOS 404/404 测试通过 |
+| Zig 0.17.1 工程、CLI、测试、格式化 | ✅ macOS 406/406 测试通过 |
 | `src/common/types.zig`、`bytes.zig` | ✅ |
 | `src/common/hex.zig` | ✅ 运行时十六进制编解码 + xxd 布局 |
 | `src/common/utf8.zig` | ✅ 严格 RFC 3629 校验、错误原因与字节偏移 |
@@ -318,7 +325,7 @@ SCTP 实测（`ch07/09_sctp`）：INIT/INIT-ACK 各 52 B（tag `0xa1a1a1a1` / `0
 26. `rtc/turn.zig` 的 stateless nonce（24 字符 hex，HMAC 截断）、EVEN-PORT/RESERVATION-TOKEN、Connect/ConnectionBind/ConnectionAttempt 编解码；`rtc/turn_server.zig` 的多用户密钥、401/438/441/486/442、配额、偶数端口预留、RFC 6062 连接状态机；`ch07/26_turn_auth`、`ch07/27_turn_tcp`。
 27. `rtc/sctp.zig` 的 AUTH chunk（RFC 4895）、Keyring、HEARTBEAT-ACK、add-streams；`rtc/sctp_runtime.zig` 的 `PathMtu`、`Path`/`PathSet`、`applyOutgoingReset`/流上限；`ch07/28_sctp_auth`、`ch07/29_sctp_paths`、`ch07/30_sctp_reconfig`。MAC 用 `tools/sctp_auth_vectors.py` 独立复算。
 
-**目录第 7 章主题的项目课程主线已可运行**。运行时已补齐：ICE 的 UDP/角色冲突/consent/restart/TCP 候选、TURN 中继/认证/配额/EVEN-PORT/TCP allocation/事务缓存/入站 TCP peer、SCTP 拥塞控制/重传定时器/流复位/FORWARD-TSN/AUTH/多路径/PMTU/add-streams，以及 X.509 IPv4/IPv6 SAN、nameConstraints、basic OCSP、间接 CRL 与 delta CRL。当前仍需补齐 TURN 控制连接 TLS、SCTP I-DATA/AUTH 密钥管理 chunk，以及 OCSP 委托 responder/Nonce/HTTP。
+**目录第 7 章主题的项目课程主线已可运行**。运行时已补齐：ICE 的 UDP/角色冲突/consent/restart/TCP 候选、TURN 中继/认证/配额/EVEN-PORT/TCP allocation/事务缓存/入站 TCP peer/最小 TLS 1.2 控制连接、SCTP 拥塞控制/重传定时器/流复位/FORWARD-TSN/AUTH/多路径/PMTU/add-streams，以及 X.509 IPv4/IPv6 SAN、nameConstraints、basic OCSP、间接 CRL 与 delta CRL。当前仍需补齐 SCTP I-DATA/AUTH 密钥管理/Incoming SSN Reset、OCSP 委托 responder/Nonce/HTTP，以及 TLS 1.3 等完整 TLS 能力。
 
 **目录第 9-10 章主题的项目课程已可运行**
 
@@ -342,13 +349,16 @@ RFC 索引、状态文档校准和 P0 协议加固。后续工作按 [`roadmap.m
 4. `M4` 再逐项迁移 SDP/STUN/TURN/SCTP/DTLS 1.3 标准，保留旧基线测试；
 5. `M5` 最后扩展 Opus/fMP4/真实 SFU 子集和质量门禁。
 
+`R0-RIVULET` 已完成强参考边界；`R1-RIVULET-PKG` 正在等待 Rivulet 发布独立包，
+在它满足发布门槛前不向 `build.zig.zon` 添加依赖。
+
 ## 换机器怎么接上
 
 ```sh
 git clone https://github.com/rcrwhyg/rtc-zig.git
 cd rtc-zig
 zig version                  # 必须是 0.17.1，见 .zigversion
-zig build verify             # 404/404 + fmt-check + CLI 冒烟
+zig build verify             # 406/406 + fmt-check + CLI 冒烟
 zig build run -- list        # 应列出 64 门课程
 ```
 
@@ -380,7 +390,7 @@ zig build run -- list        # 应列出 64 门课程
 | DEFLATE 压缩结果不与 zlib 逐字节相同 | 位流允许不同块划分；以互相解压验证 | `doc/rtc/advanced.md` 1.1 |
 | STUN/TURN 已支持长期凭据、nonce 生命周期、多用户、Allocate 重放与通用事务缓存 | 非长期凭据机制与 SASLprep 未实现；40 秒缓存仅驻留单个 Server 实例，重启后会丢失 | `src/rtc/stun.zig` 顶部、`src/rtc/turn_server.zig` 顶部 |
 | ICE 已支持真实 UDP、角色冲突、consent、restart 与 TCP 候选 | TURN 候选的自动收集与常驻事件循环未做；检查仍由课程脚本驱动 | `src/rtc/ice.zig` 顶部 |
-| TURN 已支持 UDP 中继、认证/配额、EVEN-PORT、TCP allocation、通用事务缓存与入站 peer | 控制连接未用 TLS；权限按 IP 存储 | `src/rtc/turn_server.zig` 顶部 |
+| TURN 已支持 UDP 中继、认证/配额、EVEN-PORT、TCP allocation、事务缓存、入站 peer 与最小 TLS 1.2 控制连接 | TLS 1.2 仅 C02B/X25519/P256 教学配置，无恢复/重协商/ALPN/客户端证书/TLS 1.3；权限按 IP 存储 | `src/rtc/turn_server.zig`、`src/rtc/tls_server.zig` 顶部 |
 | 重复 Allocate 与 channel 范围已对齐 RFC 8656/RFC 7983 | 同事务重传精确重放原成功响应；不同事务返回 437；channel 仅允许 `0x4000..0x4FFF`，`0x5000..0xFFFF` 拒绝 | `src/rtc/turn.zig`、`src/rtc/turn_server.zig` |
 | SCTP 已有发送端运行时 | 单路径、无 I-DATA；AUTH 只支持预共享密钥（HMAC ID 0 密钥管理未处理）；PMTU 用二分探针而非 ICMP | `src/rtc/sctp_runtime.zig` 顶部 |
 | SCTP 已实现流复位与 FORWARD-TSN | 只做 OUT-REQ/RESP；IN-REQ 只编解码，SSN/TSN 重置与增加流已在运行时提供 | `src/rtc/sctp.zig` 顶部 |
@@ -388,6 +398,7 @@ zig build run -- list        # 应列出 64 门课程
 | 抖动缓存用到达时间而非 RTP 时间戳 | 调度表以最小到达偏移为基准 | `src/rtc/jitter_buffer.zig` 顶部 |
 | FEC 只有 4+1 XOR | 无自适应码率/矩阵码；突发多丢无法恢复 | `src/rtc/recovery.zig` 顶部 |
 | 流水线是同步模型 | 无线程/锁；背压由调用方显式重试 | `src/rtc/pipeline.zig` 顶部 |
+| Rivulet 仍处于开发/发布准备阶段 | 当前只能作为强参考，不能冒充可复现的强依赖 | `doc/architecture/rivulet.md` |
 | 指标课程用合成数据 | 非真实抓包/端到端；VMAF/PESQ/POLQA 改为外部工具验收（[`quality-external.md`](rtc/quality-external.md)），不自研 | `src/rtc/metrics.zig` 顶部 |
 | SSIM 用 8×8 均匀块 | 不是 ffmpeg 的 11×11 高斯；跨工具数值不可直接比 | `src/rtc/metrics.zig` 顶部 |
 | DTLS 证书链已支持有效期/CA 位/keyUsage/pathLen/SAN/nameConstraints/CRL/OCSP basic | nameConstraints 支持 dNS/URI/iPAddress 和 IPv4/IPv6；OCSP 支持 CertID/状态/时间/签发者签名；CRL 支持间接与 delta/removeFromCRL；未做委托 responder EKU、Nonce 与 HTTP、directoryName constraints；名字链仍按 CN 比较 | `src/rtc/x509.zig` 顶部 |

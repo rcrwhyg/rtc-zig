@@ -4,13 +4,13 @@
 
 项目已经完成“课程可运行、基线可验证、缺口可追踪”的收敛，但还没有完成
 “随书全部平台示例逐一移植”“完整跨平台媒体栈”或“生产级 WebRTC 实现”。
-当前进入“补齐协议运行时缺口、建立主力平台原生后端、清理 Zig 工程债务、再做
-现行标准迁移”的阶段。
+当前进入“补齐教学协议基线、建立主力平台原生后端、清理 Zig 工程债务、再做
+现行标准迁移”的阶段；Rivulet 边界把生产责任与教学/上游候选分开。
 
 | 项目 | 当前事实 |
 |------|----------|
 | Zig `0.17.1` 工具链 | 官方稳定版；`.zigversion`、`build.zig.zon`、技能与文档统一 |
-| 构建与测试 | 136 个 Zig 文件；64 门课程；404 个测试声明；`zig build verify` 通过 |
+| 构建与测试 | 137 个 Zig 文件；64 门课程；406 个测试声明；`zig build verify` 通过 |
 | 源码覆盖 | 外部参考仓库包含 `Common/` 和 `ch01`-`ch04`；`ch04` 仅枚举音频设备。Zig 参考主线覆盖可核对源码，并以明确标注的原创实验补足平台、预处理和目录第 5-10 章主题 |
 | macOS | 主机测试、格式、CLI 冒烟、平台降级与 Windows 交叉编译通过；原生采集/音频仍是 stub |
 | Windows x64 | 有 Media Foundation、WASAPI、固定 SHA-256 的 OpenH264 路径；已配置原生 CI 冒烟，待下一次 Actions 实测确认 |
@@ -18,6 +18,7 @@
 | Android/iOS | arm64 纯 Zig `compile-check`；不是设备运行时或移动采集/渲染支持 |
 | 协议状态 | 线格式、状态机、向量和 loopback 子集已具备；各协议缺口以 `doc/rfc/` 与本文 `P1` 为准 |
 | RFC 治理 | `doc/rfc/status.json` + `tools/check_rfc_status.py`；离线检查进入 CI，每周联网巡检 RFC Editor 元数据 |
+| Rivulet 边界 | R0 已完成强参考与归属矩阵；当前无包依赖；R1-R3 等待可锁定发布包、适配层和 CI 门禁 |
 | AI 协作 | `AGENTS.md` + `doc/ai/collaboration.md` + 1 个项目技能；通用 Zig/RTC 规则由全局技能提供 |
 | 开源许可 | 原创代码与文档采用 Apache-2.0 或 MIT 双许可；第三方单独声明 |
 | 外部源码 | <https://github.com/davidapp/rtcbook>，只链接不内置 |
@@ -227,7 +228,7 @@ CI 的移动端任务只证明纯 Zig 代码可为目标编译。浏览器 WebRT
 
 已完成：
 
-- Zig `0.17.1`、136 个 Zig 文件、64 门课程、404 个测试声明；本机 `zig build verify`
+- Zig `0.17.1`、137 个 Zig 文件、64 门课程、406 个测试声明；本机 `zig build verify`
   通过，ReleaseSafe/ReleaseFast 测试通过，Windows 交叉编译和 Android/iOS
   `compile-check` 通过。
 - P0 协议加固：TURN channel 范围收敛到 `0x4000..0x4FFF`，成功 Allocate 按事务
@@ -253,12 +254,15 @@ python3 tools/check_rfc_status.py --offline
 ### M1：补齐当前协议基线（P1，先做）
 
 目标是在现有线格式内补齐运行时和验证缺口，不把新 RFC 迁移混进这些任务。
+M1-M4 定义的是 `rtc-zig` 的教学验证基线或 `upstream-candidate`，不表示本仓库
+成为这些协议的生产 owner；生产实现与长期维护按 `doc/architecture/rivulet.md`
+归 Rivulet。
 
 | ID | 工作项 | 完成条件 |
 |----|--------|----------|
 | `P1-X509` | X.509 约束与撤销补齐（核心完成） | IPv6 SAN、nameConstraints、basic OCSP、间接/delta CRL（CRLNumber/DeltaCRLIndicator/IDP/CertificateIssuer/removeFromCRL）完成并由 OpenSSL 复核；后续独立项：OCSP 委托 responder/EKU/RFC 9654 Nonce/HTTP、directoryName constraints |
-| `P1-TURN` | 控制连接 TLS、完整入站 peer 运行时、通用事务缓存（进行中） | 通用 40 秒/1024 条事务缓存、pending/完成 Connect 重放、Refresh(0) 后重放、真实 loopback 入站 peer 课程（`ch07/32_turn_incoming`）已完成；剩余 TLS 传输适配层与故障路径 |
-| `P1-SCTP` | I-DATA、AUTH 密钥管理（HMAC ID 0）、按路径 SACK/cwnd、Incoming SSN Reset | 分片/重组/丢弃/重传/密钥轮换和路径切换测试；与现有 DATA/AUTH 路径共存 |
+| `P1-TURN` | 控制连接 TLS、完整入站 peer 运行时、通用事务缓存（核心完成） | 通用事务缓存、pending/完成 Connect 重放、Refresh(0) 后重放、真实 loopback 入站 peer、最小 TLS 1.2 控制连接（C02B/X25519/P256/AES-GCM）已完成；后续独立项：TLS 1.3、会话恢复、重协商、ALPN、客户端证书 |
+| `P1-SCTP` | I-DATA、AUTH 密钥管理（HMAC ID 0）、按路径 SACK/cwnd、Incoming SSN Reset | 按 Rivulet 边界先记录教学/上游归属；完成分片/重组/丢弃/重传/密钥轮换和路径切换测试；与现有 DATA/AUTH 路径共存，不宣称第二套生产 SCTP 栈 |
 | `P1-SRTP` | `KeySchedule` 自动接入 `Context`；明确 AES-f8 边界 | 跨 KDR interval、乱序、旧包拒绝和自动索引选钥测试；AES-f8 要么实现，要么在 API/文档明确不支持 |
 | `P1-ICE` | 常驻事件循环、consent 调度、TURN 候选自动收集 | 时间由调用方注入的可测试事件循环；候选收集与 TURN 失败回退；现有 loopback 课程迁移到新调度器 |
 | `P1-RTCP` | RFC 8888 CCFB（FMT=11） | 精确布局、状态块边界、与现有 TWCC 同轨迹对照；不把草案 TWCC 改称 RFC |
@@ -315,6 +319,22 @@ python3 tools/check_rfc_status.py --offline
    自适应 FEC；每项都要有独立基准，不能只以合成演示代替算法正确性。
 4. 移动端真实运行时作为独立阶段，不在缺少 SDK/设备环境时提前承诺时间表。
 
+### R：Rivulet 集成门（跨阶段）
+
+详细规则以 `doc/architecture/rivulet.md` 为准。当前只执行强参考，不提前假装
+已经存在可复现的 Rivulet 依赖。
+
+| ID | 目标 | 完成条件 |
+|----|------|----------|
+| `R0-RIVULET` | 强参考与边界基线（完成） | 归属矩阵、规则、课程技能、状态和路线图同步；现有模块完成 teaching/upstream 标签划分 |
+| `R1-RIVULET-PKG` | 等待 Rivulet 发布可复用包 | 包归档具备独立 manifest、版本、公开 API、README、许可证/NOTICE，并有干净消费者和跨平台 CI 证据 |
+| `R2-RIVULET-ADAPTER` | 窄适配与差分测试 | `src/integration/` 只经公开包导入；重叠协议具备 RFC 向量、差分用例、未支持平台行为和离线获取说明 |
+| `R3-RIVULET-GATE` | 强依赖门禁 | `build.zig.zon` 锁定 URL+hash；集成、互通和许可证检查进入 CI；生产级能力不再在 `rtc-zig` 扩成第二套实现 |
+
+`R1` 未完成前，任何 `teaching-only` 任务都不得把 `../rivulet` 写成构建依赖，
+也不得复制 Rivulet 源码；`R2/R3` 完成后才按单项能力逐步切换为
+`rivulet-backed`。
+
 ## 风险登记
 
 | 风险 | 影响 | 缓解 |
@@ -327,3 +347,5 @@ python3 tools/check_rfc_status.py --offline
 | 书籍内容版权 | 法律风险 | 只写摘要与自己的实现；引用上游 MIT 代码 |
 | 完成度口径漂移 | 读者把教学子集误认为标准实现 | 使用完成度标签和平台矩阵；计划项写 planned |
 | 平台能力被 compile-check 误报 | 跨端承诺失真 | 把编译、运行、硬件和外部互通分层记录 |
+| `rtc-zig` 与 Rivulet 双线维护生产协议 | 缺陷和 RFC 语义漂移 | 应用 `doc/architecture/rivulet.md`；生产责权归 Rivulet，教学内核有界，缺口先上游提交 |
+| Rivulet 发布包尚未稳定却被硬编码依赖 | 构建不可复现或阻断主任务 | 当前只强参考；满足 R1 后锁定 URL+hash，禁止本地 path 依赖 |

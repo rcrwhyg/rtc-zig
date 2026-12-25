@@ -10,6 +10,7 @@
 | [RFC 9147](https://www.rfc-editor.org/rfc/rfc9147) | 现行 DTLS 1.3 | 计划 | 与 DTLS 1.2 分离的迁移阶段；不能在同一实现中静默替换 |
 | [RFC 5288](https://www.rfc-editor.org/rfc/rfc5288) | 现行 TLS AES-GCM 套件，已由 [RFC 9325](https://www.rfc-editor.org/rfc/rfc9325)/RFC 10015 更新 | DTLS 1.2 AES-128-GCM nonce/AAD/record；`src/rtc/dtls.zig` | 只实现课程套件与固定 SHA-256/PRF 路径 |
 | [RFC 4492](https://www.rfc-editor.org/rfc/rfc4492) | 项目基线 ECC TLS 扩展；已被 [RFC 8422](https://www.rfc-editor.org/rfc/rfc8422) 和后续 [RFC 9846](https://www.rfc-editor.org/rfc/rfc9846) 替代 | ECDHE_ECDSA ServerKeyExchange 与 P-256/SHA-256 签名；`ch07/15_dtls_auth` | 其他曲线/签名与 TLS 1.3 消息不同，另立迁移 |
+| [RFC 5246](https://www.rfc-editor.org/rfc/rfc5246) | TLS 1.2 基线，已被 RFC 8446 替代 | 最小 TLS 1.2 server：`ECDHE_ECDSA_AES_128_GCM_SHA256`、X25519、P-256、Finished、应用记录与 close_notify；`src/rtc/tls_server.zig` | 仅 TURN 控制连接教学适配；不支持会话恢复、重协商、ALPN、客户端证书和 TLS 1.3 |
 | [RFC 7748](https://www.rfc-editor.org/rfc/rfc7748) | 现行 Informational | X25519 密钥交换；RFC 向量测试 | 未实现 X448 |
 
 ## X.509 与撤销状态

@@ -11,15 +11,21 @@ RTC 学习项目。外部仓库 <https://github.com/davidapp/rtcbook> 只有第 
 书中的随书源码使用 MIT 许可证；书籍正文、插图和版式并未随该许可证授权。
 不要复制书籍原文、图表或大段 C++ 内容，只写自己的摘要、引用与实现。
 
+流媒体/RTC 的生产实现以 Rivulet 为强参考和首选提供方。`rtc-zig` 是学习实验
+室，不维护第二套生产栈；职责矩阵、教学实现边界和依赖门槛见
+`doc/architecture/rivulet.md`。依赖方向只能是 `rtc-zig -> rivulet-*`。
+
 ## Baseline facts
 
 - 工具链基线：Zig **0.17.1**（2026-12-25 官方稳定版），见 `.zigversion`。
   改代码前运行 `zig version`；API 签名以本机 `lib/std` 为最终依据。
 - `std.Io` 是阻塞 I/O、网络、文件、时间、同步和随机数的统一入口。不要使用
   旧版 `std.net`、`std.Thread.Mutex` 或托管式 `ArrayList` 写法。
-- 无第三方 Zig 依赖，任何构建步骤都不得依赖网络。
+- 当前没有外部 Zig 依赖，任何构建步骤都不得依赖网络。Rivulet 目前只作为强参考；
+  其公开包满足 `doc/architecture/rivulet.md` 的门槛后，才允许用 `url + hash`
+  锁定依赖，禁止提交 `../rivulet` 本地路径依赖。
 - Windows 有 Media Foundation、WASAPI 与运行时 OpenH264 后端。macOS 已验证
-  纯 Zig 模块和全部 404 个单元测试；Linux/Windows 原生测试和 Android/iOS
+  纯 Zig 模块和全部 406 个单元测试；Linux/Windows 原生测试和 Android/iOS
   编译检查由 GitHub Actions 覆盖。移动端当前是纯 Zig 核心编译验证，不是原生
   采集/渲染运行时。
 - 参考源码统一通过 <https://github.com/davidapp/rtcbook> 获取，不复制进本项目；
@@ -35,6 +41,7 @@ RTC 学习项目。外部仓库 <https://github.com/davidapp/rtcbook> 只有第 
 |------|------|
 | AI 协作与上下文组织 | `doc/ai/collaboration.md` |
 | Zig / 构建 / std.Io | 全局 `zig-0-17`（若可用）、`doc/zig/0.17-notes.md` |
+| 流媒体/RTC 能力归属、Rivulet 复用与贡献 | `doc/architecture/rivulet.md` |
 | C++ 模块移植 | 全局 `rtc-media-zig-porting`（若可用）、`doc/rtcbook/external-reference.md`、`doc/rtcbook/chapter-map.md`、`doc/rtcbook/reference-defects.md` |
 | 书籍主题与原创设计 | `doc/rtcbook/evidence-policy.md`、`doc/rtcbook/overview.md`、`doc/rtcbook/chapter-map.md` |
 | 新增或修改课程 | `.agents/skills/rtc-chapter/SKILL.md`、`doc/rtcbook/chapter-map.md` |
@@ -52,8 +59,9 @@ RTC 学习项目。外部仓库 <https://github.com/davidapp/rtcbook> 只有第 
 - 跨模块架构、多阶段重构或存在多个执行分支的任务，先用 Jev 做复杂度路由。
 - Jev 返回 `allow` 且置信度不低于 `0.80` 才可执行高风险动作；其余结果停下
   说明，不得绕过。
-- 不新增或升级第三方依赖；确有需要时先说明必要性、许可证与离线构建影响，
-  并更新 `doc/roadmap.md`。
+- 当前不新增或升级外部 Zig 依赖。Rivulet 发布可复用包后，可作为流媒体/RTC
+  首选依赖，但仍须先核对包边界、版本/hash、许可证、跨平台 CI 和离线获取方式，
+  并更新 `doc/architecture/rivulet.md` 与 `doc/roadmap.md`；其他依赖仍须先说明。
 - 不自动 commit、建分支、push 或创建 PR。用户明确要求时才做。
 
 ## Engineering rules
@@ -65,6 +73,9 @@ RTC 学习项目。外部仓库 <https://github.com/davidapp/rtcbook> 只有第 
 - 不把 `unreachable` 用在文件、网络、用户输入或协议字节上。
 - 平台后端必须实现同一接口契约；未支持平台返回明确错误，不能破坏编译。
 - 模块级可变全局状态禁止使用，编译期常量表除外。
+- `src/rtc/` 现有实现默认是 `teaching-only` 或 `upstream-candidate`，不是生产
+  完整性承诺。新增或扩展前先读 `doc/architecture/rivulet.md`；生产级能力和长期
+  维护责任交给 Rivulet，课程只保留有界教学内核及验证证据。
 - 新公共 API 必须从 `src/root.zig` 导出，并在根测试块中引用。
 
 ## Protocol and porting rules
@@ -122,6 +133,8 @@ zig build -Dtarget=x86_64-windows
 - 新增协议、完成阶段或改变平台支持范围时，同步更新：
   `doc/status.md`、`doc/roadmap.md`、`doc/rtcbook/chapter-map.md` 和
   `doc/rfc/` 中相关条目。
+- 改变模块能力归属、Rivulet 依赖方向或教学/生产边界时，同步更新
+  `doc/architecture/rivulet.md`、课程技能、`doc/status.md` 和 `doc/roadmap.md`。
 - 结束一个可恢复的任务边界前，记录当前状态、改动文件、真实验证命令与结果、
   未完成项和风险。不要把失败过程细节堆进长期文档。
 - 保持 `doc/README.md` 为知识库总索引。
@@ -132,3 +145,4 @@ zig build -Dtarget=x86_64-windows
 - 提交必须聚焦；不要提交 `.zig-cache/`、`zig-out/` 或课程临时输出。
 - 公开主线以 GitHub `origin/main` 为准；Codeup 仅保留为历史远端。不要为了
   同步参考实现而把 `davidapp/rtcbook` 的内容复制进本仓库。
+- 不复制或 vendoring Rivulet 源码来模拟依赖；只使用已发布公开包经窄适配层集成。

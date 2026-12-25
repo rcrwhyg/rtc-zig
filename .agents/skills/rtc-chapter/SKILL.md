@@ -33,6 +33,22 @@ Book statements follow `doc/rtcbook/evidence-policy.md`:
   `project-original`; lessons based on external code must cite the exact
   `davidapp/rtcbook/...` path.
 
+Before adding a streaming or RTC capability, read
+`doc/architecture/rivulet.md`. Rivulet is the strong reference and owner of
+production behaviour; this repository keeps teaching kernels and verification
+assets.
+
+- Classify the lesson as `teaching-only`, `rivulet-backed` (only after a
+  published pinned package exists), or `upstream-candidate` in the relevant
+  roadmap/chapter record.
+- Keep a teaching implementation small enough to expose one mechanism, with
+  independent vectors or malformed-input tests. Do not grow it into a second
+  production stack or claim complete RFC coverage.
+- Do not copy, vendor or import Rivulet private paths. Current builds have no
+  Rivulet dependency; future use must go through the approved narrow adapter
+  and public package. A missing Rivulet capability should first become a minimal
+  repro, vector or upstream candidate.
+
 Keep `run` small. Put reusable logic in the appropriate library module and test
 it there.
 
@@ -98,4 +114,6 @@ Update:
 - `README.md` when the registered lesson count, test count or completion status
   changes;
 - `doc/roadmap.md` when a planned milestone closes or a new gap appears;
+- `doc/architecture/rivulet.md` when a lesson changes capability ownership or
+  crosses the teaching/production boundary;
 - the relevant file under `doc/rfc/` when protocol behavior changes.

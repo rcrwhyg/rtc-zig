@@ -174,7 +174,9 @@ ICE 候选类型：host、srflx、prflx、relay。优先级与配对检查是重
 
 **入站 TCP peer**（`ch07/32_turn_incoming`）：peer 主动连接 TCP relay 地址，服务器在 permission 存在时生成 pending 连接并向控制连接发送 ConnectionAttempt；客户端用第二条 TCP 连接发送 ConnectionBind，随后双向原始字节直接转发。该课程使用真实 loopback TCP，而不是仅调用状态机函数。
 
-**边界**：TURN 控制连接未用 TLS；非长期凭据机制与 SASLprep 也未做。ICE 尚未做 TURN 候选的自动收集与常驻事件循环（检查仍由课程脚本驱动）。SCTP 的 AUTH 密钥管理 chunk（HMAC ID 0）未处理，假设密钥由外部预共享；PMTU 用二分探测而非真实 ICMP 反馈。这些都在 `doc/status.md` 的已知问题表中。
+**TLS 控制连接**：`rtc/tls_server.zig` 实现最小 TLS 1.2 server，固定 `ECDHE_ECDSA_AES_128_GCM_SHA256`、X25519、P-256 ECDSA-SHA256 证书、完整握手、Finished 校验、AES-GCM 应用记录和 `close_notify`。OpenSSL `s_client -tls1_2 -cipher ECDHE-ECDSA-AES128-GCM-SHA256` 可完成握手并回显应用数据；项目测试把 TURN Allocate 放进 TLS 应用记录验证控制连接。
+
+**边界**：TLS 仅覆盖上述教学配置，不含会话恢复、重协商、ALPN、客户端证书与 TLS 1.3；非长期凭据机制与 SASLprep 也未做。ICE 尚未做 TURN 候选的自动收集与常驻事件循环（检查仍由课程脚本驱动）。SCTP 的 AUTH 密钥管理 chunk（HMAC ID 0）未处理，假设密钥由外部预共享；PMTU 用二分探测而非真实 ICMP 反馈。这些都在 `doc/status.md` 的已知问题表中。
 
 ### 2.4 RTP/RTCP/SCTP
 

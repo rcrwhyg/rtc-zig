@@ -77,6 +77,7 @@ pub const rtc = struct {
     pub const dtls = @import("rtc/dtls.zig");
     pub const srtp = @import("rtc/srtp.zig");
     pub const x509 = @import("rtc/x509.zig");
+    pub const tls_server = @import("rtc/tls_server.zig");
     pub const ice = @import("rtc/ice.zig");
     pub const turn = @import("rtc/turn.zig");
     pub const turn_server = @import("rtc/turn_server.zig");
@@ -140,6 +141,7 @@ test {
     std.testing.refAllDecls(rtc.dtls);
     std.testing.refAllDecls(rtc.srtp);
     std.testing.refAllDecls(rtc.x509);
+    std.testing.refAllDecls(rtc.tls_server);
     std.testing.refAllDecls(rtc.ice);
     std.testing.refAllDecls(rtc.turn);
     std.testing.refAllDecls(rtc.turn_server);

@@ -32,9 +32,9 @@
 | [RFC 8445](https://www.rfc-editor.org/rfc/rfc8445) | 现行 ICE，替代 RFC 5245 | 候选、foundation、配对/剪枝、状态机、角色冲突、restart；`src/rtc/ice.zig` | TURN 候选自动收集与常驻事件循环未做，课程由脚本驱动 |
 | [RFC 7675](https://www.rfc-editor.org/rfc/rfc7675) | 现行 ICE consent freshness | `src/rtc/ice.zig` 的 `Consent`；`ch07/21_ice_udp` | 未实现完整调度器，由调用方推进时间 |
 | [RFC 6544](https://www.rfc-editor.org/rfc/rfc6544) | 现行 ICE-TCP | active/passive/so 配对、TCP 候选优先级、真实 loopback；`ch07/25_ice_tcp` | 仅验证主动侧检查与被动监听子集 |
-| [RFC 5766](https://www.rfc-editor.org/rfc/rfc5766) | 项目基线；已被 RFC 8656 替代 | UDP 中继、认证/配额、EVEN-PORT、ChannelData；成功 Allocate 与新事务 437；所有已认证请求按 5-tuple/transaction ID/method/request hash 缓存 40 秒并重放；`src/rtc/turn*.zig` | 控制连接 TLS 未做 |
+| [RFC 5766](https://www.rfc-editor.org/rfc/rfc5766) | 项目基线；已被 RFC 8656 替代 | UDP 中继、认证/配额、EVEN-PORT、ChannelData；成功 Allocate 与新事务 437；40 秒/1024 条通用事务缓存；最小 TLS 1.2 控制连接适配；`src/rtc/turn*.zig`、`src/rtc/tls_server.zig` | TLS 1.3、会话恢复、重协商、ALPN、客户端证书与完整 TURNbis 属性未做 |
 | [RFC 8656](https://www.rfc-editor.org/rfc/rfc8656) | 现行 TURNbis | 已吸收 RFC 7983/8656 的 channel 范围 `0x4000..0x4FFF` 与重复 Allocate 437/重传语义 | `ADDITIONAL-ADDRESS-FAMILY`、`ADDRESS-ERROR-CODE`、TLS 和完整 TURNbis 迁移仍计划 |
-| [RFC 6062](https://www.rfc-editor.org/rfc/rfc6062) | 现行 TURN TCP allocations | TCP Allocate、Connect、ConnectionBind、双向字节；出站 Connect 与入站 peer 均有真实 loopback 课程；Connect pending/完成响应可重放；`ch07/27_turn_tcp`、`ch07/32_turn_incoming` | 完整客户端超时重传状态机与控制连接 TLS 未做 |
+| [RFC 6062](https://www.rfc-editor.org/rfc/rfc6062) | 现行 TURN TCP allocations | TCP Allocate、Connect、ConnectionBind、双向字节；出站 Connect 与入站 peer 均有真实 loopback 课程；Connect pending/完成响应可重放；`ch07/27_turn_tcp`、`ch07/32_turn_incoming` | 完整客户端超时重传状态机未做 |
 
 ## 项目边界
 
