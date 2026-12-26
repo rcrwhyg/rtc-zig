@@ -7,9 +7,10 @@
 ## 阶段 0：环境与协作
 
 - 阅读：`doc/setup.md`、`doc/zig/build-and-test.md`、`doc/ai/collaboration.md`、
-  `doc/architecture/rivulet.md`
+  `doc/architecture/rivulet.md`、`doc/architecture/gui.md`
 - 目标：确认 Zig `0.17.1`，理解项目分层、验证命令和交接格式。
 - 边界：Rivulet 是生产实现与强参考；本仓库保留有界教学实现、向量和实验。
+- GUI：可选教学工作台按 G0-G3 推进；当前先用 CLI 学习，GUI 不替代模型测试。
 - 平台边界：本地 `verify` 只运行当前主机；GitHub Actions 负责 Linux/Windows/
   macOS 原生验证，并对 Android/iOS 纯 Zig 核心做编译检查。
 - 验收：
@@ -92,3 +93,7 @@ zig build verify
 一次变更同时改变线格式、API 和课程行为。任何新能力先按
 `doc/architecture/rivulet.md` 判断应留在 `teaching-only`、贡献 Rivulet，还是等待
 发布包后通过窄适配层成为 `rivulet-backed`。
+
+需要图形化观察时，按 [`doc/architecture/gui.md`](../architecture/gui.md) 查当前
+阶段：G0 完成前没有可运行的 GUI，G1 先交付 BufferViewer，G2/G3 再扩展到媒体和
+协议状态；这条路线与上述学习阶段并行，不改变协议主线的完成度口径。

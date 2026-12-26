@@ -42,6 +42,7 @@ RTC 学习项目。外部仓库 <https://github.com/davidapp/rtcbook> 只有第 
 | AI 协作与上下文组织 | `doc/ai/collaboration.md` |
 | Zig / 构建 / std.Io | 全局 `zig-0-17`（若可用）、`doc/zig/0.17-notes.md` |
 | 流媒体/RTC 能力归属、Rivulet 复用与贡献 | `doc/architecture/rivulet.md` |
+| 可选 GUI、可视化工作台或窗口/渲染后端 | `doc/architecture/gui.md`、`doc/roadmap.md` 的 `G0-G3` |
 | C++ 模块移植 | 全局 `rtc-media-zig-porting`（若可用）、`doc/rtcbook/external-reference.md`、`doc/rtcbook/chapter-map.md`、`doc/rtcbook/reference-defects.md` |
 | 书籍主题与原创设计 | `doc/rtcbook/evidence-policy.md`、`doc/rtcbook/overview.md`、`doc/rtcbook/chapter-map.md` |
 | 新增或修改课程 | `.agents/skills/rtc-chapter/SKILL.md`、`doc/rtcbook/chapter-map.md` |
@@ -62,6 +63,9 @@ RTC 学习项目。外部仓库 <https://github.com/davidapp/rtcbook> 只有第 
 - 当前不新增或升级外部 Zig 依赖。Rivulet 发布可复用包后，可作为流媒体/RTC
   首选依赖，但仍须先核对包边界、版本/hash、许可证、跨平台 CI 和离线获取方式，
   并更新 `doc/architecture/rivulet.md` 与 `doc/roadmap.md`；其他依赖仍须先说明。
+- GUI 是可选独立宿主，不经 `G0-GUI-GATE` 不改变根 manifest、默认构建或 webview
+  约束。不得把窗口、GPU 或 UI 框架类型带入 `src/rtc/`、`src/video/`、
+  `src/audio/`、`src/common/`；CLI 与 GUI 必须共享类型化模型，禁止解析 CLI 文本。
 - 不自动 commit、建分支、push 或创建 PR。用户明确要求时才做。
 
 ## Engineering rules
@@ -77,6 +81,8 @@ RTC 学习项目。外部仓库 <https://github.com/davidapp/rtcbook> 只有第 
   完整性承诺。新增或扩展前先读 `doc/architecture/rivulet.md`；生产级能力和长期
   维护责任交给 Rivulet，课程只保留有界教学内核及验证证据。
 - 新公共 API 必须从 `src/root.zig` 导出，并在根测试块中引用。
+- GUI 操作不得在 UI 线程阻塞网络/文件/解码；使用有界命令/事件、显式取消和
+  可注入的时钟/输入/渲染后端。媒体帧按单所有者传递，纹理释放前确认 GPU 使用完毕。
 
 ## Protocol and porting rules
 
@@ -113,6 +119,8 @@ zig build -Dtarget=x86_64-windows
 - 改 CLI：至少运行 `list` 和一个 `run`。
 - 改协议：增加精确布局、截断、错误路径和独立向量测试。
 - 改平台后端：至少验证当前主机，并尽量交叉编译另一个主要目标。
+- 改 GUI：核心模型测试留在 headless；GUI 单独做逐目标编译和当前主机运行冒烟，
+  不把编译成功写成运行时已验证，也不在默认 `zig build verify` 中加入窗口依赖。
 - 本地 `verify` 只执行当前能运行的目标；Android/iOS 等非本机目标通过 CI
   编译检查，不要把它们加入本地运行门禁。
 - 改文档或规则：验证所有路径、命令和状态声明仍可复现。

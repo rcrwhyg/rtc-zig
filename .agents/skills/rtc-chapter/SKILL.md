@@ -52,6 +52,13 @@ assets.
 Keep `run` small. Put reusable logic in the appropriate library module and test
 it there.
 
+GUI work is optional and follows `doc/architecture/gui.md`. A lesson remains
+CLI-first; when a GUI view is added, put typed operations/state in a headless
+model shared by both views. Do not import UI framework or platform-window types
+into lesson/core modules, do not parse CLI text from the GUI, and do not add a
+GUI dependency or change the default build before the relevant G0 gate is
+approved. Label unimplemented GUI work as `planned`, not ready.
+
 ## Registration
 
 Add a `Lesson` entry to `src/chapters/registry.zig`:

@@ -25,6 +25,12 @@ boundary and dependency gates are recorded in
 [`doc/architecture/rivulet.md`](doc/architecture/rivulet.md). Rivulet packages
 are not published dependencies of this build yet.
 
+An optional native GUI teaching workbench is planned separately from the headless
+core and CLI. Its research, candidate comparison and staged gates are in
+[`doc/architecture/gui.md`](doc/architecture/gui.md). No GUI framework, GUI
+executable or GUI dependency exists in the current default build; DVUI + SDL3 is
+only the G0 candidate awaiting verification and explicit dependency approval.
+
 ## Status
 
 `ready` below means that the named lesson or module compiles and has test,
@@ -112,6 +118,7 @@ project-original implementation rather than a claim about the book's text.
 | Platform runtime | Windows has Media Foundation, WASAPI, and hash-pinned OpenH264; macOS/Linux run pure-Zig modules; Android/iOS are compile-check only |
 | Protocol completeness | teaching subsets with explicit gaps tracked in [`doc/rfc/README.md`](doc/rfc/README.md) and the roadmap |
 | AI collaboration and RFC map | ready (`AGENTS.md`, project skills, learning path, `doc/rfc/`) |
+| GUI workbench | planned (`G0-GUI-GATE` second revalidation and interaction fix retests passed; dependency gate not passed; no GUI code or dependency in this repository) |
 
 See [`doc/roadmap.md`](doc/roadmap.md) for the full plan.
 
@@ -120,6 +127,8 @@ See [`doc/roadmap.md`](doc/roadmap.md) for the full plan.
 - Zig **0.17.1** (`zig version` must print `0.17.1`). This is the current
   official stable release confirmed on 2026-12-25.
 - No third-party Zig dependencies at this time.
+- GUI work is planned under `G0-GUI-GATE`; the default build stays headless and
+  cannot acquire a GUI dependency before that gate is approved.
 - Windows has Media Foundation, WASAPI and OpenH264 backends. macOS 0.17.1 is
   verified for 406 tests, `zig build verify`, representative lessons and
   `zig build -Dtarget=x86_64-windows`; platform-only lessons report
@@ -158,6 +167,7 @@ src/
                         pacer, jitter buffer, FEC, pipeline, metrics
   chapters/             runnable lessons, grouped by TOC topic with project-defined IDs
 doc/
+  architecture/         Rivulet boundaries and optional native GUI design/gates
   ai/                   AI context routing, task workflow and handoff rules
   learning/             staged RTC learning path
   rfc/                  project protocol baselines, current RFC status and gaps

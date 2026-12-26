@@ -19,6 +19,7 @@
 | 协议状态 | 线格式、状态机、向量和 loopback 子集已具备；各协议缺口以 `doc/rfc/` 与本文 `P1` 为准 |
 | RFC 治理 | `doc/rfc/status.json` + `tools/check_rfc_status.py`；离线检查进入 CI，每周联网巡检 RFC Editor 元数据 |
 | Rivulet 边界 | R0 已完成强参考与归属矩阵；当前无包依赖；R1-R3 等待可锁定发布包、适配层和 CI 门禁 |
+| GUI 教学工作台 | G0 二次复验与三项交互修复复测通过，依赖门禁未通过（`doc/architecture/gui.md`）；mac 冷启动/原生窗口、Windows 编译、Linux 源码编译、动态 I420、ReleaseSafe 和用户手动文件对话框/中文 IME/Resume/剪贴板/布局抖动均已验；Linux 原始依赖链/离线重建与第三方依赖批准仍未通过 |
 | AI 协作 | `AGENTS.md` + `doc/ai/collaboration.md` + 1 个项目技能；通用 Zig/RTC 规则由全局技能提供 |
 | 开源许可 | 原创代码与文档采用 Apache-2.0 或 MIT 双许可；第三方单独声明 |
 | 外部源码 | <https://github.com/davidapp/rtcbook>，只链接不内置 |
@@ -55,6 +56,10 @@
 CI 的移动端任务只证明纯 Zig 代码可为目标编译。浏览器 WebRTC、真实 NAT/TURN、
 摄像头、麦克风和移动设备运行时必须单独列为互操作或设备验收，不能由单元测试
 数量替代。
+
+可选 GUI 不属于当前 `zig build verify` 的默认构建。`G0` 通过前不向根 manifest
+添加 GUI 依赖；目标平台、依赖来源和 renderer 在 [`architecture/gui.md`](architecture/gui.md)
+按闸门记录，不把桌面窗口能力与移动端运行时承诺混为一谈。
 
 ## 阶段 0：基础设施（已完成）
 
@@ -319,6 +324,24 @@ M1-M4 定义的是 `rtc-zig` 的教学验证基线或 `upstream-candidate`，不
    自适应 FEC；每项都要有独立基准，不能只以合成演示代替算法正确性。
 4. 移动端真实运行时作为独立阶段，不在缺少 SDK/设备环境时提前承诺时间表。
 
+### G：可选 GUI 教学工作台（P1-P3）
+
+方案、候选调研和依赖边界以 [`architecture/gui.md`](architecture/gui.md) 为准。
+GUI 是独立可选宿主，不把窗口/框架/渲染库类型带入核心库；默认 CLI 和无头构建
+继续作为权威自动化入口。借鉴 `nz` 的 native、无 webview、单一模型多视图和依赖
+闸门，但不把尚未拍板的 `nz` GUI 框架当作已选型。
+
+| ID | 目标 | 完成条件 |
+|----|------|----------|
+| `G0-GUI-GATE` | 选型与隔离原型（二次复验与交互修复复测通过，依赖门禁未通过） | 已验证原始 DVUI URL+hash 冷启动（临时 Git proxy 配置）、mac 原生窗口、Windows 编译、Linux 源码交叉编译 `49/49`（两项包路径覆盖）、动态 I420 播放、ReleaseSafe `6.7 MB`；用户复测文件对话框、中文 IME、Pause/Resume、剪贴板和缩放抖动通过；仍需 Linux 原始依赖 hash/离线重建及第三方依赖批准，不进入 G1 |
+| `G1-GUI-BUFFER` | 可选桌面宿主 + BufferViewer 纵向切片 | 独立 GUI 包/入口；打开文件、hex/ASCII、宽度/大小写、选择区、hex/Base64 转换；模型和向量与 CLI 共用；macOS 运行时冒烟通过，Windows 编译通过；`zig build verify` 保持纯 headless |
+| `G2-GUI-MEDIA` | 图像、视频与音频工作区 | 复用单所有者帧、有界队列和平台后端，提供缩放/像素检查、帧步进/时间轴、波形/播放状态和丢帧指标；硬件能力按平台矩阵标注，合成/文件素材可在无设备时验证 |
+| `G3-GUI-RTC` | 协议与运行时观察器 | 基于 M1 类型化模型和注入式会话显示 SDP/RTP/RTCP/TURN/SCTP 字段、事务时间线及拥塞/恢复/指标轨迹；不复制解析器，不接生产控制面 |
+
+顺序：`G0` 可与 `M1` 并行但必须隔离；`G1` 在 `G0` 通过后开始；`G2` 依赖
+对应平台媒体后端；`G3` 依赖稳定的会话模型。移动端 GUI 运行时在打包、权限和
+设备验证具备前只记为 planned。
+
 ### R：Rivulet 集成门（跨阶段）
 
 详细规则以 `doc/architecture/rivulet.md` 为准。当前只执行强参考，不提前假装
@@ -349,3 +372,5 @@ M1-M4 定义的是 `rtc-zig` 的教学验证基线或 `upstream-candidate`，不
 | 平台能力被 compile-check 误报 | 跨端承诺失真 | 把编译、运行、硬件和外部互通分层记录 |
 | `rtc-zig` 与 Rivulet 双线维护生产协议 | 缺陷和 RFC 语义漂移 | 应用 `doc/architecture/rivulet.md`；生产责权归 Rivulet，教学内核有界，缺口先上游提交 |
 | Rivulet 发布包尚未稳定却被硬编码依赖 | 构建不可复现或阻断主任务 | 当前只强参考；满足 R1 后锁定 URL+hash，禁止本地 path 依赖 |
+| GUI 目标膨胀为第二套生产客户端 | 学习主线被 UI 工程吞没、维护成本失控 | GUI 独立可选；只消费公开模型；生产能力归 Rivulet；`G0` 前不引入依赖 |
+| GUI 框架或平台 API 渗入核心 | headless/CI 被破坏，其他平台编译失败 | 窗口/GPU/输入只放 GUI 适配层；默认 `zig build verify` 无 GUI 依赖；逐平台编译门禁 |

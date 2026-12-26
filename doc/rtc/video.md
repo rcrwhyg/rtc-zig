@@ -250,13 +250,15 @@ latency   : mean 56.9 ms, max 79.0 ms
 
 ### 4.3 软件渲染优先
 
-第一版不引入 GUI/OpenGL 依赖：
+当前默认构建不引入 GUI/OpenGL 依赖：
 
 - 将 I420 转 RGB 后写 PPM/BMP；
 - 终端用 ANSI 半块字符做预览；
 - 这样可以在 CI 中验证像素、裁剪、旋转、缩放。
 
-OpenGL/平台纹理作为后续可选后端。
+这样 CI 与无头环境不依赖窗口系统。可选 native GUI 教学工作台已列入
+`doc/architecture/gui.md` 的 G0-G3；`G0-GUI-GATE` 通过后才选择并验证
+SDL3/DVUI 或平台原生渲染后端，`G2-GUI-MEDIA` 再接入图像/视频纹理显示。
 
 ## 5. BMP 与 AVI
 

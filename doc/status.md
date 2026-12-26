@@ -1,11 +1,12 @@
 # 当前断点
 
 > 本文件记录**最后一次停止时的确切位置**。每次结束工作前更新它，换机器时先读它。
-> 最后更新：2026-12-25。工具链基线：**Zig 0.17.1**。
+> 最后更新：2026-12-26。工具链基线：**Zig 0.17.1**。
 > 代码断点：第 1-4 章参考主线已建立（含标准库替代、平台替换和明确缺口），
 > 第 5-10 章为原创 Zig 教学实现；第 7 章运行时扩展、AI 协作、学习路线、RFC
 > 索引、macOS 构建、GitHub 开源准备、跨平台 CI 和 P0 协议安全加固已拉通。
 > Rivulet 强参考/未来强依赖边界已固化到 `doc/architecture/rivulet.md`。
+> 可选 GUI 的调研与 G0-G3 路线已补充到 `doc/architecture/gui.md`；G0 二次复验与三项交互修复用户复测通过，但依赖门禁未通过，仍无 GUI 代码或依赖。
 > 最新提交：以 `git log -1 --oneline` 为准。公开主线为 GitHub
 > <https://github.com/rcrwhyg/rtc-zig>；Codeup 保留完整历史作为历史远端，
 > GitHub 使用独立、干净的初始历史。
@@ -38,6 +39,19 @@ AI 协作入口现在是 `AGENTS.md` + `doc/ai/collaboration.md`。仓库内只�
 `upstream-candidate` 管理。当前没有 Rivulet 构建依赖，也不允许使用本地路径
 依赖；下一主任务继续按 [`architecture/rivulet.md`](architecture/rivulet.md) 的
 边界先做教学/向量与归属判断，Rivulet 发布可复用包后再锁定 `url + hash`。
+
+可选 GUI 教学工作台已补入 [`architecture/gui.md`](architecture/gui.md) 和
+[`roadmap.md`](roadmap.md) 的 `G0-GUI-GATE` 至 `G3-GUI-RTC`。方案借鉴 `nz`
+的 native、无 webview、单一模型多视图与依赖闸门；DVUI + SDL3 只是 G0 待验证
+候选。2026-12-26 的二次复验证明原始 DVUI URL+hash 可在临时 Git proxy 配置下
+冷启动，mac 原生窗口、Windows 交叉编译、Linux 源码交叉编译（仅两项包临时路径
+覆盖）、模型一致性、纹理、剪贴板、退出生命周期、640×360@30fps I420 播放和
+ReleaseSafe `6.7 MB` 可行。用户手动验证了文件对话框、合法 hex、Pause、pbpaste、
+布局以及 CJK 字体、Resume 续播和 resize 抖动三项修复，全部通过。Linux 原始
+依赖的 `libxcb`/`libdecor` hash/归档异常、离线重建与依赖策略批准仍需解决，
+G0 依赖门禁未通过。
+当前没有 GUI 源码、GUI 可执行文件或根 manifest 依赖，默认 `zig build verify`
+保持无头；G0 未通过前不进入默认构建或 G1。
 
 完成度口径与支持矩阵以 [`roadmap.md`](roadmap.md) 为准：✅ 只表示模块/课程有
 实现和测试证据，不表示完整 RFC 一致性或所有平台原生运行。外部参考仓库有
@@ -352,6 +366,9 @@ RFC 索引、状态文档校准和 P0 协议加固。后续工作按 [`roadmap.m
 `R0-RIVULET` 已完成强参考边界；`R1-RIVULET-PKG` 正在等待 Rivulet 发布独立包，
 在它满足发布门槛前不向 `build.zig.zon` 添加依赖。
 
+GUI 是独立轨道：`G0-GUI-GATE` 二次复验已经完成，但门禁未通过；在第三方构建依赖
+策略、可复现获取和 Linux/IME/文件对话框验证解决前停在 G0，不进入 `G1-GUI-BUFFER`。
+
 ## 换机器怎么接上
 
 ```sh
@@ -404,7 +421,7 @@ zig build run -- list        # 应列出 64 门课程
 | DTLS 证书链已支持有效期/CA 位/keyUsage/pathLen/SAN/nameConstraints/CRL/OCSP basic | nameConstraints 支持 dNS/URI/iPAddress 和 IPv4/IPv6；OCSP 支持 CertID/状态/时间/签发者签名；CRL 支持间接与 delta/removeFromCRL；未做委托 responder EKU、Nonce 与 HTTP、directoryName constraints；名字链仍按 CN 比较 | `src/rtc/x509.zig` 顶部 |
 | SRTP/SRTCP 支持 AES-CM/HMAC-SHA1、AES-128/256-GCM、MKI 与非零 KDR | MKI 在 AEAD 档位于 GCM tag 之后；KDR 需调用方把 `keysFor(index)` 放进 `Context`（未自动集成）；AES-f8 未实现 | `src/rtc/srtp.zig` 顶部 |
 | RTCP 反馈的 RFC 8888 CCFB（FMT=11）未实现 | WebRTC 部署的 TWCC 已覆盖；按 SSRC 的 CCFB 未做 | `src/rtc/rtcp_fb.zig` 顶部 |
-| 活体互通用的是控制台客户端/服务端，不是原 WTL 程序 | 未覆盖 GUI 交互层 | `doc/rtcbook/hello-protocol.md` 10.1 |
+| 活体互通用的是控制台客户端/服务端，不是原 WTL 程序 | GUI 交互层目前缺失，已排入可选 `G0-G3`；G0 完成前无可运行 GUI | `doc/rtcbook/hello-protocol.md` 10.1、`doc/architecture/gui.md` |
 | 上游 `DTCPServer` 的 `m_gCounter` 未初始化 | 首次分配的 ID 是栈上残留值 | `doc/rtcbook/hello-protocol.md` 10.4 |
 | 写已关闭对端时 Zig 0.17 打印 `error.Unexpected` 栈 | 日志噪音，行为正确 | `doc/rtcbook/hello-protocol.md` 10.4 |
 | AVI 课程已可解码 | `ch03/05_avi_decode` 输出 I420/PPM；显示顺序重排未处理 | `doc/rtc/video.md` 第 7 节 |

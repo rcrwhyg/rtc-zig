@@ -11,10 +11,12 @@
 2. `doc/status.md`：当前断点、已完成事项、已知限制和下一步。
 3. `doc/architecture/rivulet.md`：任何流媒体/RTC 能力新增、扩展或复用前先判断
    生产实现归 Rivulet，还是只保留有界教学内核。
-4. `doc/learning/README.md`：按学习阶段定位知识文档和课程。
-5. `doc/rtcbook/chapter-map.md` 或 `doc/rfc/README.md`：按任务选择移植映射
+4. `doc/architecture/gui.md`：涉及 GUI、窗口、渲染后端或可视化工作台时，先查
+   G0-G3 边界、依赖闸门和 headless 模型约束。
+5. `doc/learning/README.md`：按学习阶段定位知识文档和课程。
+6. `doc/rtcbook/chapter-map.md` 或 `doc/rfc/README.md`：按任务选择移植映射
    或协议规范。
-6. 当前模块、调用方、相邻测试与真实命令输出。
+7. 当前模块、调用方、相邻测试与真实命令输出。
 
 一次只加载与当前任务直接相关的材料。大型文档先查目录和章节，再局部读取；
 不把搜索日志、完整构建输出或无关模块塞入上下文。
@@ -52,6 +54,7 @@
 | 纯算法或数据结构 | `zig build test --summary all`、`zig build fmt-check` |
 | CLI 或课程 | `zig build verify`，再运行受影响课程 |
 | 平台后端 | 本机测试 + 另一主要目标交叉编译 + 未支持平台降级课程；移动端由 CI 编译检查 |
+| GUI | 核心模型 headless 测试；GUI 独立跨目标编译；当前主机运行冒烟；不以编译成功代替运行 |
 | 协议线格式 | 精确字节测试、截断/非法长度、官方向量或独立脚本、真实 loopback |
 | 构建或根导出 | `zig build verify`、`zig build -Dtarget=x86_64-windows` |
 | 文档、规则、技能 | 路径存在性、命令可复现、状态数字与源码一致 |
@@ -71,6 +74,8 @@
 - Rivulet 是流媒体/RTC 的强参考和首选生产实现。`rtc-zig` 只保留有界教学内核、
   向量和实验；不得新增第二套生产协议栈。当前不添加 Rivulet 构建依赖；只有
   `doc/architecture/rivulet.md` 的发布门槛满足后才使用 `url + hash` 接入。
+- GUI 按 `doc/architecture/gui.md` 的 `G0-GUI-GATE` 先验证候选、许可证和离线
+  构建；默认构建不解析 GUI 依赖，UI 不直接调用阻塞 I/O 或复制业务模型。
 
 ## 6. 会话交接
 

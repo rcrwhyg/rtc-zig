@@ -139,7 +139,7 @@
 | `Test/Net/DTestTCPClient.*` | TCP 客户端测试 | `src/common/net.zig` 回环测试 | ✅ | 连接/收发/帧；超时受 Windows 限制 |
 | `Test/TestCommon/main.cpp` | 测试入口 | `zig build test` | ♻️ | |
 | `Script/color.py` | 颜色/图像辅助脚本 | 需要时放 `tools/` | ⬜ | 不进入库代码 |
-| `WTL/` | Windows 模板库 | 不移植 | — | UI 不是本项目的教学目标 |
+| `WTL/` | Windows 模板库 | 不移植；可选 native GUI 另行设计 | — | 不复刻 WTL/Tk；见 `doc/architecture/gui.md`，G0 前无 GUI |
 | `Third/FFmpeg`、`Third/OpenH264` | 外部编解码库 | OpenH264 ✅（`codec/`），FFmpeg ⬜ | ✅/⬜ | OpenH264 运行时加载；FFmpeg 仍评估中 |
 
 ## 2. 第 1 章课程
@@ -157,6 +157,7 @@
 - C++ 的 `DBuffer` 是引用计数；Zig 版先使用“单一所有者 + 借用切片”。跨线程传递时再引入引用计数或消息队列所有权转移。
 - `DReadBuffer` 不检查越界；Zig 版必须返回错误。
 - BufferViewer/TextViewer 的 Windows 对话框不移植，改为 CLI/ANSI 输出，保持“观察字节”的教学目标。
+- 桌面 GUI 若进入 `G1-GUI-BUFFER`，也不复刻 Win32 对话框，而是从同一类型化模型提供 hex/ASCII 与转换视图；见 `doc/architecture/gui.md`。
 - `ToHexList` 在 C++ 中每行末尾多一个空格，并在结尾多一个空行；Zig 版默认保留行尾空格、不复制空行，`DumpOptions.legacy_trailing_newline = true` 可复原上游的空行。
 - BufferViewer 新增 `xxd` 布局输出，已与 `xxd` 逐字节对照。
 - TextViewer 的校验比上游 `DUTF8::isUTF8` 更严格：拒绝 5/6 字节形式、过长编码、代理区、超出 U+10FFFF；并把输入当作字节切片而不是 NUL 结尾字符串。这是有意偏差。
@@ -180,7 +181,7 @@
 **采集偏差说明**：
 
 - 上游用 DirectShow graph + 自定义 sink filter；本移植用 MF Source Reader，并在后端统一转成 I420。行为差异只在驱动兼容性，不在接口。
-- 上游第 2 章的 03/04 示例把帧画到窗口；Zig 版不引入 GUI，改为统计帧率并保存一帧 PPM/原始 I420。
+- 上游第 2 章的 03/04 示例把帧画到窗口；当前 Zig 版不引入 GUI，改为统计帧率并保存一帧 PPM/原始 I420。可选 GUI 的媒体显示排在 `G2-GUI-MEDIA`，不改变现有 headless 课程。
 - 枚举只打印设备名与 symbolic link，不提供 DirectShow 的设置对话框；`--open` 用于查看实际协商到的尺寸/帧率/驱动格式。
 - 本机实测：请求 640×480@30，驱动协商到 640×360@30；暗光下实际约 9 fps，驱动时间戳一致。
 - `ch02/04_capture_queue` 把采集接入有界队列：`oldest` 策略延迟 29.7/32.9/47.4 ms，`newest` 为 52.4/121.5/129.2 ms（合成 60→30 fps、容量 2、每帧 50 ms）。
@@ -198,7 +199,7 @@
 
 **AVI 偏差说明**：上游 `ch03/04_AVIPlayer` 用 OpenCV 的 `VideoCapture` 读帧，没有自己的容器解析代码，所以没有可逐行对照的实现。Zig 版直接解析 RIFF/AVI（`avih`/`strl`/`movi`/`idx1`），并用 `tools/riff_dump.py` 与样本交叉验证；样本 829,208 字节、640×360、901 帧、4 个关键帧、帧数据全部来自 `idx1`。播放部分暂不接解码器，只验证容器、帧边界与 Annex-B NAL 切分。
 
-**取舍**：第一版不引入 GUI 依赖。渲染课程先输出 PPM/BMP 或 ANSI 半块字符画，保证在 CI 和终端可验证；OpenGL 作为可选平台后端。
+**取舍**：默认构建仍不引入 GUI 依赖。渲染课程先输出 PPM/BMP 或 ANSI 半块字符画，保证在 CI 和终端可验证。可选 native GUI 教学工作台另按 `doc/architecture/gui.md` 的 `G0-G3` 推进；G0 通过前不把 OpenGL/SDL 或其他 UI 框架加入默认构建。
 
 ## 5. 第 4-5 章课程
 

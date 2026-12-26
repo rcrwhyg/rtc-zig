@@ -10,6 +10,7 @@
 | [`setup.md`](setup.md) | 新电脑上手：环境、克隆布局、首次验证、Windows 限制、本仓库不包含的内容 |
 | [`ai/collaboration.md`](ai/collaboration.md) | AI 上下文分层、技能路由、任务流程、验证矩阵和会话交接 |
 | [`architecture/rivulet.md`](architecture/rivulet.md) | Rivulet 强参考/强依赖边界、模块归属、教学例外和发布门槛 |
+| [`architecture/gui.md`](architecture/gui.md) | 可选 native GUI 的调研、候选对比、模型/依赖边界、G0-G3 里程碑和验证闸门 |
 | [`learning/README.md`](learning/README.md) | 从环境、媒体基础到 RTC 协议栈的分阶段学习路线 |
 | [`rfc/README.md`](rfc/README.md) | RFC/草案基线、现行标准、实现映射和迁移缺口 |
 | [`rtcbook/overview.md`](rtcbook/overview.md) | 书籍元信息、完整目录、上游仓库结构、覆盖范围分析 |
