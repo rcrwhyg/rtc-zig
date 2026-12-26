@@ -1,8 +1,9 @@
 //! Strict UTF-8 scanning with precise failure reasons.
 //!
-//! `std.unicode` already validates and decodes UTF-8, but it reports every
-//! problem as a generic error. A text viewer needs more: *which byte* is wrong
-//! and *why*, so the user can jump to it.
+//! `std.unicode` validates UTF-8 and exposes specific decoding errors, but it
+//! does not provide a whole-slice scanner that reports the first failing byte,
+//! its reason, and codepoint statistics. A text viewer needs that information
+//! so the user can jump to the offending byte.
 //!
 //! Reference: `davidapp/rtcbook/Common/Base/DUTF8.cpp`. That implementation follows the
 //! pre-RFC 3629 table and accepts 5- and 6-byte forms, does not reject overlong
@@ -52,15 +53,25 @@ pub const DecodeError = error{
     OutOfRange,
 };
 
+const StdDecodeError = error{
+    Utf8ExpectedContinuation,
+    Utf8OverlongEncoding,
+    Utf8EncodesSurrogateHalf,
+    Utf8CodepointTooLarge,
+};
+
 pub const Stats = struct {
-    valid: bool,
-    /// First problem found, or null when `valid` is true.
+    /// First problem found, or null when the entire input is valid.
     failure: ?Failure,
     codepoints: usize,
     /// Units that fit in one byte.
     ascii: usize,
     /// Longest sequence seen; zero for empty input.
     max_sequence: u3,
+
+    pub fn isValid(self: Stats) bool {
+        return self.failure == null;
+    }
 };
 
 /// Decodes the single unit starting at `index`. `index` must be less than
@@ -85,7 +96,6 @@ pub fn decodeAt(data: []const u8, index: usize) DecodeError!Unit {
 /// Scans the whole input, stopping at the first failure.
 pub fn analyze(data: []const u8) Stats {
     var stats: Stats = .{
-        .valid = true,
         .failure = null,
         .codepoints = 0,
         .ascii = 0,
@@ -95,7 +105,6 @@ pub fn analyze(data: []const u8) Stats {
     var index: usize = 0;
     while (index < data.len) {
         const unit = decodeAt(data, index) catch |err| {
-            stats.valid = false;
             stats.failure = .{
                 .offset = index,
                 .reason = reasonOf(err),
@@ -134,19 +143,18 @@ fn reasonOf(err: DecodeError) Reason {
     };
 }
 
-fn mapError(err: anyerror) DecodeError {
+fn mapError(err: StdDecodeError) DecodeError {
     return switch (err) {
         error.Utf8ExpectedContinuation => error.InvalidContinuation,
         error.Utf8OverlongEncoding => error.Overlong,
         error.Utf8EncodesSurrogateHalf => error.Surrogate,
         error.Utf8CodepointTooLarge => error.OutOfRange,
-        else => return error.InvalidContinuation,
     };
 }
 
 test "ascii input is one unit per byte" {
     const stats = analyze("Hello, RTC!");
-    try std.testing.expect(stats.valid);
+    try std.testing.expect(stats.isValid());
     try std.testing.expect(stats.failure == null);
     try std.testing.expectEqual(@as(usize, 11), stats.codepoints);
     try std.testing.expectEqual(@as(usize, 11), stats.ascii);
@@ -157,7 +165,7 @@ test "mixed widths and the boundaries between them" {
     // 2-byte U+00E9, 3-byte U+4F60, 4-byte U+1F3A5.
     const data = "\xc3\xa9\xe4\xbd\xa0\xf0\x9f\x8e\xa5";
     const stats = analyze(data);
-    try std.testing.expect(stats.valid);
+    try std.testing.expect(stats.isValid());
     try std.testing.expectEqual(@as(usize, 3), stats.codepoints);
     try std.testing.expectEqual(@as(usize, 0), stats.ascii);
     try std.testing.expectEqual(@as(u3, 4), stats.max_sequence);
@@ -176,21 +184,21 @@ test "mixed widths and the boundaries between them" {
 
 test "empty input is valid and has no units" {
     const stats = analyze("");
-    try std.testing.expect(stats.valid);
+    try std.testing.expect(stats.isValid());
     try std.testing.expectEqual(@as(usize, 0), stats.codepoints);
     try std.testing.expectEqual(@as(u3, 0), stats.max_sequence);
 }
 
 test "embedded NUL is data, not a terminator" {
     const stats = analyze("a\x00b");
-    try std.testing.expect(stats.valid);
+    try std.testing.expect(stats.isValid());
     try std.testing.expectEqual(@as(usize, 3), stats.codepoints);
 }
 
 test "overlong encoding is rejected" {
     // C0 80 is the overlong form of U+0000.
     const stats = analyze("\xc0\x80");
-    try std.testing.expect(!stats.valid);
+    try std.testing.expect(!stats.isValid());
     try std.testing.expectEqual(@as(usize, 0), stats.failure.?.offset);
     try std.testing.expectEqual(Reason.overlong, stats.failure.?.reason);
     try std.testing.expectEqualSlices(u8, "\xc0\x80", stats.failure.?.bytes);
@@ -199,20 +207,20 @@ test "overlong encoding is rejected" {
 test "surrogate half is rejected" {
     // ED A0 80 is the UTF-8 encoding of U+D800.
     const stats = analyze("\xed\xa0\x80");
-    try std.testing.expect(!stats.valid);
+    try std.testing.expect(!stats.isValid());
     try std.testing.expectEqual(Reason.surrogate, stats.failure.?.reason);
 }
 
 test "codepoint above U+10FFFF is rejected" {
     // F4 90 80 80 is U+110000.
     const stats = analyze("\xf4\x90\x80\x80");
-    try std.testing.expect(!stats.valid);
+    try std.testing.expect(!stats.isValid());
     try std.testing.expectEqual(Reason.out_of_range, stats.failure.?.reason);
 }
 
 test "invalid lead byte is located precisely" {
     const stats = analyze("ab\xffc");
-    try std.testing.expect(!stats.valid);
+    try std.testing.expect(!stats.isValid());
     try std.testing.expectEqual(@as(usize, 2), stats.failure.?.offset);
     try std.testing.expectEqual(Reason.invalid_start, stats.failure.?.reason);
     try std.testing.expectEqualSlices(u8, "\xffc", stats.failure.?.bytes);
@@ -220,7 +228,7 @@ test "invalid lead byte is located precisely" {
 
 test "truncated tail is rejected" {
     const stats = analyze("ok\xe4\xbd");
-    try std.testing.expect(!stats.valid);
+    try std.testing.expect(!stats.isValid());
     try std.testing.expectEqual(@as(usize, 2), stats.failure.?.offset);
     try std.testing.expectEqual(Reason.truncated, stats.failure.?.reason);
 
@@ -230,7 +238,7 @@ test "truncated tail is rejected" {
 
 test "missing continuation is distinguished from truncation" {
     const stats = analyze("\xe4\x41\x42");
-    try std.testing.expect(!stats.valid);
+    try std.testing.expect(!stats.isValid());
     try std.testing.expectEqual(Reason.invalid_continuation, stats.failure.?.reason);
 }
 
@@ -259,6 +267,39 @@ test "stats agree with std validation" {
         "a\x00b",
     };
     for (samples) |sample| {
-        try std.testing.expectEqual(std.unicode.utf8ValidateSlice(sample), analyze(sample).valid);
+        try std.testing.expectEqual(std.unicode.utf8ValidateSlice(sample), analyze(sample).isValid());
+    }
+
+    const valid_sequences = [_][]const u8{
+        "\xc3\xa9",
+        "\xe4\xbd\xa0",
+        "\xf0\x9f\x8e\xa5",
+    };
+    for (valid_sequences) |sequence| {
+        for (0..sequence.len) |len| {
+            const prefix = sequence[0..len];
+            try std.testing.expectEqual(std.unicode.utf8ValidateSlice(prefix), analyze(prefix).isValid());
+        }
+    }
+
+    var single: [1]u8 = undefined;
+    for (0..256) |byte| {
+        single[0] = @intCast(byte);
+        try std.testing.expectEqual(
+            std.unicode.utf8ValidateSlice(&single),
+            analyze(&single).isValid(),
+        );
+    }
+
+    var pair: [2]u8 = undefined;
+    for (0..256) |first| {
+        pair[0] = @intCast(first);
+        for (0..256) |second| {
+            pair[1] = @intCast(second);
+            try std.testing.expectEqual(
+                std.unicode.utf8ValidateSlice(&pair),
+                analyze(&pair).isValid(),
+            );
+        }
     }
 }

@@ -84,26 +84,25 @@ fn report(ctx: Context, source: []const u8, data: []const u8, options: ReportOpt
 
     try out.print("source: {s}\n", .{source});
     try out.print("bytes : {d}\n", .{data.len});
-    try out.print("valid : {s}\n", .{if (stats.valid) "yes" else "no"});
+    try out.print("valid : {s}\n", .{if (stats.isValid()) "yes" else "no"});
 
-    if (stats.valid) {
-        try out.print("kind  : {s}\n", .{kindOf(stats)});
-        try out.print(
-            "count : {d} codepoint(s), {d} ASCII, longest sequence {d}\n",
-            .{ stats.codepoints, stats.ascii, stats.max_sequence },
-        );
-    } else {
-        const failure = stats.failure.?;
+    if (stats.failure) |failure| {
         try out.print("reason: {s}\n", .{utf8.describe(failure.reason)});
         try out.print("offset: {d} (0x{X})\n", .{ failure.offset, failure.offset });
         try out.print("bytes : ", .{});
         try writeHex(out, failure.bytes);
         try out.print("decoded before failure: {d} codepoint(s)\n", .{stats.codepoints});
+    } else {
+        try out.print("kind  : {s}\n", .{kindOf(stats)});
+        try out.print(
+            "count : {d} codepoint(s), {d} ASCII, longest sequence {d}\n",
+            .{ stats.codepoints, stats.ascii, stats.max_sequence },
+        );
     }
 
     try writeUnits(out, data, options.show);
 
-    if (options.encodings) try writeEncodings(ctx, data, stats.valid);
+    if (options.encodings) try writeEncodings(ctx, data, stats.isValid());
     if (options.dump) try hex.write(out, data, .{});
 }
 
@@ -225,7 +224,7 @@ test "report marks a valid mixed-width sample" {
     var writer = std.Io.Writer.fixed(&buffer);
 
     const stats = utf8.analyze(sample);
-    try std.testing.expect(stats.valid);
+    try std.testing.expect(stats.isValid());
     try std.testing.expectEqual(@as(usize, 7), stats.codepoints);
     try std.testing.expectEqual(@as(usize, 4), stats.ascii);
     try std.testing.expectEqual(@as(u3, 4), stats.max_sequence);
