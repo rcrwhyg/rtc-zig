@@ -37,6 +37,8 @@ pub const Writer = struct {
         return self.list.items.len;
     }
 
+    /// Borrows the accumulated bytes. The slice is invalidated by the next
+    /// mutating write or by `finish`.
     pub fn bytes(self: *const Writer) []const u8 {
         return self.list.items;
     }
@@ -83,19 +85,20 @@ pub const Writer = struct {
 
     /// Writes `len` as a `u16` using the writer's endianness, then the bytes.
     pub fn writeStringU16(self: *Writer, value: []const u8) !void {
-        if (value.len > std.math.maxInt(u16)) return error.StreamTooLong;
+        if (value.len > std.math.maxInt(u16)) return error.StringTooLong;
         try self.writeU16(@intCast(value.len));
         try self.writeBytes(value);
     }
 
     /// Writes `len` as a `u32` using the writer's endianness, then the bytes.
     pub fn writeStringU32(self: *Writer, value: []const u8) !void {
-        if (value.len > std.math.maxInt(u32)) return error.StreamTooLong;
+        if (value.len > std.math.maxInt(u32)) return error.StringTooLong;
         try self.writeU32(@intCast(value.len));
         try self.writeBytes(value);
     }
 
-    /// Transfers ownership of the accumulated bytes to the caller.
+    /// Transfers ownership of the accumulated bytes to the caller and leaves
+    /// the writer empty. On success it may be reused or safely deinitialized.
     pub fn finish(self: *Writer) ![]u8 {
         return self.list.toOwnedSlice(self.gpa);
     }
@@ -278,6 +281,69 @@ test "mixed endian fields" {
     try std.testing.expectEqual(@as(u32, 5), try reader.readU32With(.little));
     try std.testing.expectEqualStrings("hello", try reader.readSlice(5));
     try std.testing.expect(reader.atEnd());
+}
+
+test "signed i32 encoding preserves two's complement bytes" {
+    const gpa = std.testing.allocator;
+    var writer = Writer.init(gpa, .big);
+    defer writer.deinit();
+
+    try writer.writeI32(-2);
+    try writer.writeI32With(-2, .little);
+
+    const encoded = try writer.finish();
+    defer gpa.free(encoded);
+    try std.testing.expectEqualSlices(
+        u8,
+        &.{ 0xff, 0xff, 0xff, 0xfe, 0xfe, 0xff, 0xff, 0xff },
+        encoded,
+    );
+
+    var reader = Reader.init(encoded, .big);
+    try std.testing.expectEqual(@as(i32, -2), try reader.readI32());
+    try std.testing.expectEqual(@as(i32, -2), try reader.readI32With(.little));
+    try std.testing.expect(reader.atEnd());
+}
+
+test "string length prefixes honor endian and u16 bounds" {
+    const gpa = std.testing.allocator;
+
+    var empty_writer = Writer.init(gpa, .big);
+    defer empty_writer.deinit();
+    try empty_writer.writeStringU16("");
+    const empty = try empty_writer.finish();
+    defer gpa.free(empty);
+    try std.testing.expectEqualSlices(u8, &.{ 0, 0 }, empty);
+
+    var little_writer = Writer.init(gpa, .little);
+    defer little_writer.deinit();
+    try little_writer.writeStringU16("A");
+    const little = try little_writer.finish();
+    defer gpa.free(little);
+    try std.testing.expectEqualSlices(u8, &.{ 1, 0, 'A' }, little);
+
+    const max_len: usize = std.math.maxInt(u16);
+    const at_limit = try gpa.alloc(u8, max_len);
+    defer gpa.free(at_limit);
+    @memset(at_limit, 0x5a);
+
+    var boundary_writer = Writer.init(gpa, .big);
+    defer boundary_writer.deinit();
+    try boundary_writer.writeStringU16(at_limit);
+    const boundary = try boundary_writer.finish();
+    defer gpa.free(boundary);
+    try std.testing.expectEqual(max_len + 2, boundary.len);
+    try std.testing.expectEqualSlices(u8, &.{ 0xff, 0xff, 0x5a }, boundary[0..3]);
+    try std.testing.expectEqual(@as(u8, 0x5a), boundary[boundary.len - 1]);
+
+    const too_long = try gpa.alloc(u8, max_len + 1);
+    defer gpa.free(too_long);
+    @memset(too_long, 0x33);
+
+    var rejected_writer = Writer.init(gpa, .big);
+    defer rejected_writer.deinit();
+    try std.testing.expectError(error.StringTooLong, rejected_writer.writeStringU16(too_long));
+    try std.testing.expectEqual(@as(usize, 0), rejected_writer.len());
 }
 
 test "truncated input returns an error instead of reading out of bounds" {

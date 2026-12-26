@@ -114,7 +114,7 @@ project-original implementation rather than a claim about the book's text.
 | Colour matrices and I420 geometry | ready (BT.601/709 limited+full, plus exact 20-bit paths; BT.709 full is an extension) |
 | Format conversion (BGR24, YUY2, I420) | ready |
 | Reference coverage | the upstream repository contains `Common/` and `ch01`-`ch04`; `ch04` only enumerates audio devices. All Zig lesson IDs are project-defined, with source-port, replacement, and original work explicitly distinguished in the chapter map |
-| Implemented lessons | 64 lessons and 407 test declarations; macOS Zig 0.17.1 `zig build verify` verified |
+| Implemented lessons | 64 lessons and 409 test declarations; macOS Zig 0.17.1 `zig build verify` verified |
 | Platform runtime | Windows has Media Foundation, WASAPI, and hash-pinned OpenH264; macOS/Linux run pure-Zig modules; Android/iOS are compile-check only |
 | Protocol completeness | teaching subsets with explicit gaps tracked in [`doc/rfc/README.md`](doc/rfc/README.md) and the roadmap |
 | AI collaboration and RFC map | ready (`AGENTS.md`, project skills, learning path, `doc/rfc/`) |
@@ -130,7 +130,7 @@ See [`doc/roadmap.md`](doc/roadmap.md) for the full plan.
 - GUI work is planned under `G0-GUI-GATE`; the default build stays headless and
   cannot acquire a GUI dependency before that gate is approved.
 - Windows has Media Foundation, WASAPI and OpenH264 backends. macOS 0.17.1 is
-  verified for 407 tests, `zig build verify`, representative lessons and
+  verified for 409 tests, `zig build verify`, representative lessons and
   `zig build -Dtarget=x86_64-windows`; platform-only lessons report
   `UnsupportedPlatform` and exit cleanly. GitHub Actions adds native
   Linux/macOS/Windows verification plus Android and iOS compile checks. See

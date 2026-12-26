@@ -354,7 +354,7 @@ grep -c '^' src/video/color_vectors.txt
 
 当前状态（2026-10-25）：
 
-- `zig build test --summary all`：407/407 通过；
+- `zig build test --summary all`：409/409 通过；
 - 850 条上游颜色向量逐字节一致（legacy 路径未改动）；
 - 1372 条独立 exact 颜色向量逐字节一致（4 组 × 343：`fwd709`、`fwd601`、`bgr709`、`bgr601`）；
 - 本文件登记 11 项：4 项 S1 中 `U-COLOR-709-B` 已修复，`U-NET-COUNTER`/`U-UTF8-BOUNDS`/`U-READBUFFER-BOUNDS` 为有意的安全偏差；`U-COLOR-709-G`、`U-HEX-NEWLINE`、`U-SERVER-SEND-QUEUE` 已修复；其余为 S2/S3 或有意偏差。

@@ -25,7 +25,7 @@ RTC 学习项目。外部仓库 <https://github.com/davidapp/rtcbook> 只有第 
   其公开包满足 `doc/architecture/rivulet.md` 的门槛后，才允许用 `url + hash`
   锁定依赖，禁止提交 `../rivulet` 本地路径依赖。
 - Windows 有 Media Foundation、WASAPI 与运行时 OpenH264 后端。macOS 已验证
-  纯 Zig 模块和全部 407 个单元测试；Linux/Windows 原生测试和 Android/iOS
+  纯 Zig 模块和全部 409 个单元测试；Linux/Windows 原生测试和 Android/iOS
   编译检查由 GitHub Actions 覆盖。移动端当前是纯 Zig 核心编译验证，不是原生
   采集/渲染运行时。
 - 参考源码统一通过 <https://github.com/davidapp/rtcbook> 获取，不复制进本项目；
