@@ -317,7 +317,7 @@ fn toStunAddress(address: net.IpAddress) stun.SocketAddress {
 }
 
 fn monotonicNanoseconds(io: std.Io) i64 {
-    return @intCast(time.monotonic(io).nanoseconds);
+    return @intCast(time.monotonic(io).raw.nanoseconds);
 }
 
 fn msToNs(milliseconds: i64) i64 {

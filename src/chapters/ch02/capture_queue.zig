@@ -42,7 +42,7 @@ const Producer = struct {
         var owned = frame;
         // Driver timestamps are stream-relative; replace with our clock so the
         // consumer can measure end-to-end latency.
-        owned.pts = time.monotonic(self.io);
+        owned.pts = time.monotonic(self.io).raw;
         self.queue.push(self.io, owned) catch {};
         self.attempts += 1;
     }
@@ -191,14 +191,14 @@ pub fn run(ctx: Context) !void {
     var latency_max: i128 = 0;
     var latency_sum: i128 = 0;
 
-    while (time.monotonic(ctx.io).nanoseconds < deadline.nanoseconds) {
+    while (deadline.durationTo(time.monotonic(ctx.io)).raw.nanoseconds > 0) {
         try pacer.wait(ctx.io);
 
         if (queue.tryPop(ctx.io)) |frame_value| {
             var frame = frame_value;
             defer frame.deinit();
 
-            const latency_ns = time.elapsedSince(ctx.io, frame.pts).nanoseconds;
+            const latency_ns = time.elapsedSince(ctx.io, frame.pts.withClock(.awake)).nanoseconds;
             if (latency_ns < latency_min) latency_min = latency_ns;
             if (latency_ns > latency_max) latency_max = latency_ns;
             latency_sum += latency_ns;

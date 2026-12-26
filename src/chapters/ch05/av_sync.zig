@@ -596,9 +596,9 @@ fn renderTone(samples: []f32, info: audio_render.Info, user: ?*anyopaque) void {
 }
 
 /// Current master position on the playback timeline.
-fn masterNow(io: std.Io, audio: ?*Audio, origin: std.Io.Timestamp) std.Io.Timestamp {
+fn masterNow(io: std.Io, audio: ?*Audio, origin: std.Io.Clock.Timestamp) std.Io.Timestamp {
     if (audio) |a| return a.clock.position(a.player.frames());
-    const elapsed = origin.durationTo(time.monotonic(io));
+    const elapsed = origin.durationTo(time.monotonic(io)).raw;
     return std.Io.Timestamp.fromNanoseconds(elapsed.nanoseconds);
 }
 

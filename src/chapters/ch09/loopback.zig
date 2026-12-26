@@ -248,7 +248,7 @@ fn senderIndex(ssrc: u32) ?usize {
 
 /// `Timestamp.nanoseconds` is an i96; process lifetimes fit in i64 easily.
 fn monotonicNanoseconds(io: std.Io) i64 {
-    return @intCast(time.monotonic(io).nanoseconds);
+    return @intCast(time.monotonic(io).raw.nanoseconds);
 }
 
 fn nsToMs(nanoseconds: i64) f64 {

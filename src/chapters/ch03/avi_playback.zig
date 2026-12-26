@@ -83,7 +83,7 @@ const Producer = struct {
     fn publish(self: *Producer, frame: Frame) void {
         var owned = frame;
         // Measure from the moment the picture becomes visible to the queue.
-        owned.pts = time.monotonic(self.io);
+        owned.pts = time.monotonic(self.io).raw;
         self.decoded += 1;
         self.queue.push(self.io, owned) catch {};
     }
@@ -241,7 +241,7 @@ pub fn run(ctx: Context) !void {
         var frame = maybe_frame;
         defer frame.deinit();
 
-        const latency_ns = time.elapsedSince(ctx.io, frame.pts).nanoseconds;
+        const latency_ns = time.elapsedSince(ctx.io, frame.pts.withClock(.awake)).nanoseconds;
         if (latency_ns < latency_min) latency_min = latency_ns;
         if (latency_ns > latency_max) latency_max = latency_ns;
         latency_sum += latency_ns;

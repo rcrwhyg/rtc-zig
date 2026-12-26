@@ -93,7 +93,7 @@ pub fn run(ctx: Context) !void {
         const maybe_frame = queue.tryPop(ctx.io);
         if (maybe_frame) |frame_value| {
             var frame = frame_value;
-            const latency = time.elapsedSince(ctx.io, frame.pts).nanoseconds;
+            const latency = time.elapsedSince(ctx.io, frame.pts.withClock(.awake)).nanoseconds;
             latency_sum += latency;
             latency_max = @max(latency_max, latency);
             frame.deinit();
@@ -165,7 +165,7 @@ fn produce(producer: *Producer) void {
         // The marker would expose duplicates or reordering if frames were
         // printed; the counters are enough for this lesson.
         frame.bytesMut()[0] = @intCast(index % 256);
-        frame.pts = time.monotonic(producer.io);
+        frame.pts = time.monotonic(producer.io).raw;
 
         producer.queue.push(producer.io, frame) catch |err| switch (err) {
             // `push` already released the frame on both of these paths.

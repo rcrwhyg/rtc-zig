@@ -169,14 +169,17 @@ pub const RenderQueue = struct {
 /// next slot is measured from *now* rather than from the missed deadline, so a
 /// slow renderer produces a steady slower rate instead of a catch-up burst.
 pub const Pacer = struct {
-    interval: std.Io.Duration,
-    next: std.Io.Timestamp,
+    interval: std.Io.Clock.Duration,
+    next: std.Io.Clock.Timestamp,
 
     pub fn init(io: std.Io, fps: u32) Pacer {
-        const interval: std.Io.Duration = if (fps == 0)
-            std.Io.Duration.zero
-        else
-            .fromNanoseconds(@divTrunc(std.time.ns_per_s, @as(i96, fps)));
+        const interval: std.Io.Clock.Duration = if (fps == 0) .{
+            .raw = .zero,
+            .clock = .awake,
+        } else .{
+            .raw = .fromNanoseconds(@divTrunc(std.time.ns_per_s, @as(i96, fps))),
+            .clock = .awake,
+        };
 
         return .{ .interval = interval, .next = time.monotonic(io) };
     }
@@ -190,14 +193,14 @@ pub const Pacer = struct {
     pub fn wait(self: *Pacer, io: std.Io) !void {
         const now = time.monotonic(io);
         const remaining = now.durationTo(self.next); // next - now
-        if (remaining.nanoseconds > 0) {
-            try io.sleep(remaining, .awake);
+        if (remaining.raw.nanoseconds > 0) {
+            try remaining.sleep(io);
         }
 
         self.next = self.next.addDuration(self.interval);
 
         const after = time.monotonic(io);
-        if (self.next.durationTo(after).nanoseconds > self.interval.nanoseconds) {
+        if (self.next.durationTo(after).raw.nanoseconds > self.interval.raw.nanoseconds) {
             self.next = after;
         }
     }
