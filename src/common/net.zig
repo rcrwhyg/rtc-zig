@@ -6,7 +6,6 @@
 //! datagram.
 
 const std = @import("std");
-const builtin = @import("builtin");
 
 pub const IpAddress = std.Io.net.IpAddress;
 pub const Stream = std.Io.net.Stream;
@@ -21,20 +20,16 @@ pub fn parseAddress(text: []const u8, port: u16) !IpAddress {
     return IpAddress.parse(text, port);
 }
 
-/// Connects to `host:port`. A zero timeout means "wait forever".
+/// Connects to the IP literal `host` on `port`.
 ///
-/// Zig 0.17.0's Windows backend panics on a non-zero connect timeout, so the
-/// timeout is currently applied on other platforms only and ignored on Windows.
+/// A zero timeout waits using the supplied `io`. Zig 0.17.1's built-in
+/// backends panic when given a non-zero connect timeout, so this wrapper
+/// rejects one with `error.TimeoutUnsupported` until the standard library
+/// implements it.
 pub fn connect(io: std.Io, host: []const u8, port: u16, timeout_ms: u64) !Stream {
-    var address = try parseAddress(host, port);
-    var options: ConnectOptions = .{ .mode = .stream };
-    if (timeout_ms != 0 and builtin.os.tag != .windows) {
-        options.timeout = .{ .duration = .{
-            .raw = .fromMilliseconds(@intCast(timeout_ms)),
-            .clock = .awake,
-        } };
-    }
-    return address.connect(io, options);
+    if (timeout_ms != 0) return error.TimeoutUnsupported;
+    const address = try parseAddress(host, port);
+    return address.connect(io, .{ .mode = .stream });
 }
 
 /// Reads exactly `buffer.len` bytes or returns `error.EndOfStream`.
@@ -141,7 +136,7 @@ pub fn readStunFrame(io: std.Io, stream: *const Stream, buffer: []u8) ![]u8 {
 /// Binds a UDP socket. Port 0 asks the system for an ephemeral port; read it
 /// back from `socket.address.getPort()`.
 pub fn bindUdp(io: std.Io, host: []const u8, port: u16) !Socket {
-    var address = try parseAddress(host, port);
+    const address = try parseAddress(host, port);
     return address.bind(io, .{ .mode = .dgram });
 }
 
@@ -170,19 +165,19 @@ pub fn sendDatagramTo(
 
 /// Receives one datagram.
 ///
-/// This blocks. Zig 0.17.0's `Threaded` backend reports
+/// Waits using `io`. Zig 0.17.1's `Threaded` backend reports
 /// `error.ConcurrencyUnavailable` for `Socket.receiveTimeout` on Windows, so a
-/// timed receive is not portable; callers that need a deadline should move the
-/// receive to a socket thread.
+/// timed receive is not portable across the built-in backends; callers that
+/// need a deadline must arrange cancellation separately.
 pub fn receiveDatagram(io: std.Io, socket: *const Socket, buffer: []u8) !IncomingMessage {
     return socket.receive(io, buffer);
 }
 
 test "address parsing and port access" {
-    var address = try parseAddress("127.0.0.1", 9000);
+    const address = try parseAddress("127.0.0.1", 9000);
     try std.testing.expectEqual(@as(u16, 9000), address.getPort());
 
-    var v6 = try parseAddress("::1", 1234);
+    const v6 = try parseAddress("::1", 1234);
     try std.testing.expectEqual(@as(u16, 1234), v6.getPort());
     try std.testing.expectError(error.ParseFailed, parseAddress("not-an-ip", 1));
 }
@@ -192,6 +187,8 @@ test "loopback echo with exact reads and writes" {
     var threaded: std.Io.Threaded = .init(gpa, .{});
     defer threaded.deinit();
     const io = threaded.io();
+
+    try std.testing.expectError(error.TimeoutUnsupported, connect(io, "127.0.0.1", 1, 1));
 
     var bind_address = try parseAddress("127.0.0.1", 0);
     var server = try bind_address.listen(io, .{});
@@ -215,7 +212,12 @@ fn echoOnce(io: std.Io, server: *Server) void {
     defer stream.close(io);
 
     var request: [4]u8 = undefined;
-    readExact(io, &stream, &request) catch return;
+    var received: usize = 0;
+    while (received < request.len) {
+        const count = readSome(io, &stream, request[received..]) catch return;
+        if (count == 0) return;
+        received += count;
+    }
     writeAll(io, stream, &request) catch return;
 }
 
