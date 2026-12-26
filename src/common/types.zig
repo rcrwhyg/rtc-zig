@@ -21,17 +21,6 @@ pub const Millis = i64;
 /// Socket handle type of the current platform.
 pub const SocketHandle = std.Io.net.Socket.Handle;
 
-/// Largest value representable by the given integer type.
-pub fn maxOf(comptime T: type) T {
-    return std.math.maxInt(T);
-}
-
-/// Clamp `value` into the inclusive range `[low, high]`.
-pub fn clamp(comptime T: type, value: T, low: T, high: T) T {
-    std.debug.assert(low <= high);
-    return @min(@max(value, low), high);
-}
-
 /// `D_MAKE_UINT16(a, b)` from the reference code: `a` is the low byte.
 pub inline fn makeU16(low: u8, high: u8) u16 {
     return @as(u16, low) | (@as(u16, high) << 8);
@@ -42,25 +31,30 @@ pub inline fn makeU32(low: u16, high: u16) u32 {
     return @as(u32, low) | (@as(u32, high) << 16);
 }
 
+/// Extracts bits 0-7.
 pub inline fn lowByte(value: u32) u8 {
     return @truncate(value);
 }
 
+/// Extracts bits 8-15.
 pub inline fn highByte(value: u32) u8 {
     return @truncate(value >> 8);
 }
 
+/// Extracts bits 0-15.
 pub inline fn lowWord(value: u32) u16 {
     return @truncate(value);
 }
 
+/// Extracts bits 16-31.
 pub inline fn highWord(value: u32) u16 {
     return @truncate(value >> 16);
 }
 
 /// `D_AVG(a, b)`: rounded-up average without floating point.
 pub inline fn average(a: u16, b: u16) u16 {
-    return (a + b + 1) >> 1;
+    const sum: u32 = @as(u32, a) + @as(u32, b) + 1;
+    return @intCast(sum >> 1);
 }
 
 test "makeU16 and makeU32 compose bytes in little-endian order" {
@@ -76,8 +70,10 @@ test "word and byte extraction" {
     try std.testing.expectEqual(@as(u16, 0x1234), highWord(value));
 }
 
-test "clamp and average" {
-    try std.testing.expectEqual(@as(i32, 10), clamp(i32, 42, 0, 10));
-    try std.testing.expectEqual(@as(i32, 0), clamp(i32, -1, 0, 10));
+test "average rounds up at u16 boundaries" {
+    try std.testing.expectEqual(@as(u16, 0), average(0, 0));
+    try std.testing.expectEqual(@as(u16, 1), average(0, 1));
     try std.testing.expectEqual(@as(u16, 3), average(2, 3));
+    try std.testing.expectEqual(@as(u16, 65_535), average(65_534, 65_535));
+    try std.testing.expectEqual(@as(u16, 65_535), average(65_535, 65_535));
 }
