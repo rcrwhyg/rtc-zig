@@ -242,7 +242,7 @@ fn writeHexLine(writer: *std.Io.Writer, data: []const u8) !void {
     var buffer: [128]u8 = undefined;
     if (data.len * 2 > buffer.len) return error.NoSpaceLeft;
     const encoded = buffer[0 .. data.len * 2];
-    hex.encodeInto(encoded, data, .lower);
+    try hex.encodeInto(encoded, data, .lower);
     try writer.writeAll(encoded);
     try writer.writeByte('\n');
 }

@@ -131,7 +131,7 @@ fn writeUnits(writer: *std.Io.Writer, data: []const u8, limit: u32) !void {
         // `unit.len` is u3; multiply as usize so 4*2 does not overflow.
         const byte_len = @as(usize, unit.len);
         var buffer: [8]u8 = undefined;
-        hex.encodeInto(buffer[0 .. byte_len * 2], data[index..][0..byte_len], .upper);
+        try hex.encodeInto(buffer[0 .. byte_len * 2], data[index..][0..byte_len], .upper);
 
         try writer.print("{d:<7} {s:<14} U+{X:0>4}     {c}\n", .{
             unit.offset,
@@ -182,7 +182,7 @@ fn writeHex(writer: *std.Io.Writer, data: []const u8) !void {
     // Annotate as usize: `@min(usize, 4)` narrows to u3 in 0.17, and
     // `u3 * 2` overflows once four bytes are shown.
     const shown: usize = @min(data.len, buffer.len / 2);
-    hex.encodeInto(buffer[0 .. shown * 2], data[0..shown], .upper);
+    try hex.encodeInto(buffer[0 .. shown * 2], data[0..shown], .upper);
     try writer.print("{s}", .{buffer[0 .. shown * 2]});
     if (shown < data.len) try writer.writeAll(" ...");
     try writer.writeByte('\n');

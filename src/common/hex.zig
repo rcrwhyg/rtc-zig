@@ -1,10 +1,9 @@
 //! Hexadecimal text and hexdump rendering.
 //!
-//! `std.fmt` already handles fixed-size conversion (`bytesToHex`,
-//! `hexToBytes`, `charToDigit`), but the BufferViewer lesson needs three things
-//! it does not provide: encoding of runtime-length slices, tolerant parsing
-//! that accepts whitespace between byte pairs, and an `xxd`-compatible
-//! hex + ASCII dump.
+//! `std.fmt` provides comptime-sized encoding (`bytesToHex`), caller-buffered
+//! decoding (`hexToBytes`) and digit parsing (`charToDigit`), but the
+//! BufferViewer lesson also needs a runtime-length allocating encoder, tolerant
+//! parsing with diagnostics, and an `xxd`-compatible hex + ASCII dump.
 //!
 //! Reference: `davidapp/rtcbook/Common/Base/DBuffer.cpp` (`ToHexString`,
 //! `ToHexList`, `IsValidHexStr`, `InitWithHexString`). `ToHexList` adds an
@@ -23,6 +22,13 @@ pub const ParseError = error{
     InvalidCharacter,
     /// An odd number of hex digits, so the last nibble has no pair.
     OddLength,
+};
+
+pub const EncodeError = error{
+    /// Twice the byte count does not fit in `usize`.
+    Overflow,
+    /// `encodeInto` requires an output slice of exactly `2 * data.len` bytes.
+    InvalidOutputLength,
 };
 
 /// Result of `validate`. Unlike `ParseError` it carries enough detail to
@@ -61,8 +67,9 @@ pub const DumpOptions = struct {
 const upper_digits = "0123456789ABCDEF";
 const lower_digits = "0123456789abcdef";
 
-pub fn encodedLen(byte_count: usize) usize {
-    return byte_count * 2;
+/// Returns twice `byte_count`, or `error.Overflow` instead of wrapping.
+pub fn encodedLen(byte_count: usize) error{Overflow}!usize {
+    return std.math.mul(usize, byte_count, 2);
 }
 
 /// Whitespace accepted between hex digits. Matches `DBuffer::IsValidHexStr`,
@@ -93,8 +100,15 @@ pub fn decodeAlloc(gpa: std.mem.Allocator, text: []const u8) (ParseError || std.
         .invalid => return error.InvalidCharacter,
         .odd => return error.OddLength,
     };
+    return decodeValidated(gpa, text, digits);
+}
 
-    const out = try gpa.alloc(u8, digits / 2);
+fn decodeValidated(
+    gpa: std.mem.Allocator,
+    text: []const u8,
+    digit_count: usize,
+) (error{InvalidCharacter} || std.mem.Allocator.Error)![]u8 {
+    const out = try gpa.alloc(u8, digit_count / 2);
     errdefer gpa.free(out);
 
     var out_index: usize = 0;
@@ -114,17 +128,17 @@ pub fn decodeAlloc(gpa: std.mem.Allocator, text: []const u8) (ParseError || std.
 }
 
 /// Decodes `text`, or writes a human-readable explanation to `writer` and
-/// returns null. Lessons use this so every hex argument reports the same way.
+/// returns null. Parse failures are reported through `writer`, not as errors.
 pub fn decodeOrReport(writer: *std.Io.Writer, gpa: std.mem.Allocator, text: []const u8) !?[]u8 {
-    switch (validate(text)) {
-        .ok => {},
+    const digits = switch (validate(text)) {
+        .ok => |count| count,
         .empty => {
             try writer.writeAll("Not HEX: no hex digits in the argument\n");
             return null;
         },
         .invalid => |bad| {
             try writer.print(
-                "Not HEX: character '{c}' at offset {d} is not a hex digit\n",
+                "Not HEX: byte 0x{X:0>2} at offset {d} is not a hex digit\n",
                 .{ bad.byte, bad.index },
             );
             return null;
@@ -133,13 +147,26 @@ pub fn decodeOrReport(writer: *std.Io.Writer, gpa: std.mem.Allocator, text: []co
             try writer.print("Not HEX: {d} hex digits, the count must be even\n", .{digits});
             return null;
         },
-    }
-    return try decodeAlloc(gpa, text);
+    };
+
+    return decodeValidated(gpa, text, digits) catch |err| switch (err) {
+        error.OutOfMemory => return error.OutOfMemory,
+        error.InvalidCharacter => {
+            try writer.writeAll("Not HEX: input contains an invalid character\n");
+            return null;
+        },
+    };
 }
 
 /// Writes `2 * data.len` hex digits into `out`.
-pub fn encodeInto(out: []u8, data: []const u8, case: std.fmt.Case) void {
-    std.debug.assert(out.len == encodedLen(data.len));
+pub fn encodeInto(out: []u8, data: []const u8, case: std.fmt.Case) EncodeError!void {
+    const required = try encodedLen(data.len);
+    if (out.len != required) return error.InvalidOutputLength;
+    encodeExact(out, data, case);
+}
+
+fn encodeExact(out: []u8, data: []const u8, case: std.fmt.Case) void {
+    std.debug.assert(out.len == 2 * data.len);
     const digits = digitsFor(case);
     for (data, 0..) |byte, i| {
         out[i * 2] = digits[byte >> 4];
@@ -147,9 +174,14 @@ pub fn encodeInto(out: []u8, data: []const u8, case: std.fmt.Case) void {
     }
 }
 
-pub fn encodeAlloc(gpa: std.mem.Allocator, data: []const u8, case: std.fmt.Case) std.mem.Allocator.Error![]u8 {
-    const out = try gpa.alloc(u8, encodedLen(data.len));
-    encodeInto(out, data, case);
+/// Allocates and returns the `2 * data.len` hex digits for `data`.
+pub fn encodeAlloc(
+    gpa: std.mem.Allocator,
+    data: []const u8,
+    case: std.fmt.Case,
+) (error{Overflow} || std.mem.Allocator.Error)![]u8 {
+    const out = try gpa.alloc(u8, try encodedLen(data.len));
+    encodeExact(out, data, case);
     return out;
 }
 
@@ -236,6 +268,10 @@ test "encode upper and lower" {
     const lower = try encodeAlloc(gpa, &value, .lower);
     defer gpa.free(lower);
     try std.testing.expectEqualStrings("000fa5ff", lower);
+
+    var too_short: [1]u8 = undefined;
+    try std.testing.expectError(error.InvalidOutputLength, encodeInto(&too_short, "a", .lower));
+    try std.testing.expectError(error.Overflow, encodedLen(std.math.maxInt(usize)));
 }
 
 test "validate accepts whitespace and both cases" {
@@ -272,6 +308,14 @@ test "decodeOrReport explains failures and returns null" {
     try std.testing.expectEqualStrings(
         "Not HEX: 3 hex digits, the count must be even\n",
         err_buffer[0..err_writer.end],
+    );
+
+    var invalid_buffer: [96]u8 = undefined;
+    var invalid_writer = std.Io.Writer.fixed(&invalid_buffer);
+    try std.testing.expect((try decodeOrReport(&invalid_writer, gpa, "0\x1b")) == null);
+    try std.testing.expectEqualStrings(
+        "Not HEX: byte 0x1B at offset 1 is not a hex digit\n",
+        invalid_buffer[0..invalid_writer.end],
     );
 }
 
