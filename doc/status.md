@@ -14,9 +14,9 @@
 
 ## 现在在哪
 
-项目共 137 个 Zig 文件、64 门课程、406 个测试声明。macOS + Zig 0.17.1 已实测：
+项目共 137 个 Zig 文件、64 门课程、407 个测试声明。macOS + Zig 0.17.1 已实测：
 
-- `zig build test --summary all`：406/406 通过；
+- `zig build test --summary all`：407/407 通过；
 - `zig build test -Doptimize=ReleaseSafe` 与 `ReleaseFast`：通过；
 - `zig build verify`：测试、格式、课程清单和四个平台无关冒烟课程通过；
 - `zig build -Dtarget=x86_64-windows`：通过；
@@ -83,7 +83,7 @@ git log -1 --oneline
 2. 首次验证：
 
 ```sh
-zig build verify               # 406/406 + fmt-check + CLI 冒烟
+zig build verify               # 407/407 + fmt-check + CLI 冒烟
 zig build run -- list | grep -c '^  ch'   # 64
 zig build -Dtarget=x86_64-windows
 ```
@@ -117,7 +117,7 @@ zig build -Dtarget=x86_64-windows
 
 | 项目 | 状态 |
 |------|------|
-| Zig 0.17.1 工程、CLI、测试、格式化 | ✅ macOS 406/406 测试通过 |
+| Zig 0.17.1 工程、CLI、测试、格式化 | ✅ macOS 407/407 测试通过 |
 | `src/common/types.zig`、`bytes.zig` | ✅ |
 | `src/common/hex.zig` | ✅ 运行时十六进制编解码 + xxd 布局 |
 | `src/common/utf8.zig` | ✅ 严格 RFC 3629 校验、错误原因与字节偏移 |
@@ -375,7 +375,7 @@ GUI 是独立轨道：`G0-GUI-GATE` 二次复验已经完成，但门禁未通�
 git clone https://github.com/rcrwhyg/rtc-zig.git
 cd rtc-zig
 zig version                  # 必须是 0.17.1，见 .zigversion
-zig build verify             # 406/406 + fmt-check + CLI 冒烟
+zig build verify             # 407/407 + fmt-check + CLI 冒烟
 zig build run -- list        # 应列出 64 门课程
 ```
 

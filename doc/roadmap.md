@@ -10,7 +10,7 @@
 | 项目 | 当前事实 |
 |------|----------|
 | Zig `0.17.1` 工具链 | 官方稳定版；`.zigversion`、`build.zig.zon`、技能与文档统一 |
-| 构建与测试 | 137 个 Zig 文件；64 门课程；406 个测试声明；`zig build verify` 通过 |
+| 构建与测试 | 137 个 Zig 文件；64 门课程；407 个测试声明；`zig build verify` 通过 |
 | 源码覆盖 | 外部参考仓库包含 `Common/` 和 `ch01`-`ch04`；`ch04` 仅枚举音频设备。Zig 参考主线覆盖可核对源码，并以明确标注的原创实验补足平台、预处理和目录第 5-10 章主题 |
 | macOS | 主机测试、格式、CLI 冒烟、平台降级与 Windows 交叉编译通过；原生采集/音频仍是 stub |
 | Windows x64 | 有 Media Foundation、WASAPI、固定 SHA-256 的 OpenH264 路径；已配置原生 CI 冒烟，待下一次 Actions 实测确认 |
@@ -233,7 +233,7 @@ CI 的移动端任务只证明纯 Zig 代码可为目标编译。浏览器 WebRT
 
 已完成：
 
-- Zig `0.17.1`、137 个 Zig 文件、64 门课程、406 个测试声明；本机 `zig build verify`
+- Zig `0.17.1`、137 个 Zig 文件、64 门课程、407 个测试声明；本机 `zig build verify`
   通过，ReleaseSafe/ReleaseFast 测试通过，Windows 交叉编译和 Android/iOS
   `compile-check` 通过。
 - P0 协议加固：TURN channel 范围收敛到 `0x4000..0x4FFF`，成功 Allocate 按事务
