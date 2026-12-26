@@ -244,7 +244,7 @@ pub fn run(ctx: Context) !void {
     try ctx.stdout.print("queued  : {d} at stop, {d} drained afterwards\n", .{ stats.pending, drained });
     try ctx.stdout.print("rendered: {d}\n", .{rendered});
     try ctx.stdout.print("gaps    : {d} render slots with no frame\n", .{empty_pops});
-    try ctx.stdout.print("high    : {d} frames in the queue\n", .{stats.high_water});
+    try ctx.stdout.print("in flight: {d} peak post reservations\n", .{stats.peak_in_flight});
 
     if (rendered > 0) {
         const count: i128 = @intCast(rendered);

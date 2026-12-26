@@ -514,7 +514,7 @@ pub fn run(ctx: Context) !void {
                 presented,
                 dropped_late,
                 waits,
-                @min(queue.len(), @as(usize, capacity)),
+                @min(queue.inFlight(), @as(usize, capacity)),
                 drift_now,
             );
         }

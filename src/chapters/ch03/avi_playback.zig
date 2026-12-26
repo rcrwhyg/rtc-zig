@@ -237,7 +237,7 @@ pub fn run(ctx: Context) !void {
     // producer closes the queue and every buffered frame has been consumed.
     while (true) {
         try pacer.wait(ctx.io);
-        const maybe_frame = queue.pop(ctx.io) orelse break;
+        const maybe_frame = (try queue.pop(ctx.io)) orelse break;
         var frame = maybe_frame;
         defer frame.deinit();
 
@@ -273,7 +273,7 @@ pub fn run(ctx: Context) !void {
         .{ stats.dropped_oldest + stats.dropped_newest, stats.dropped_oldest, stats.dropped_newest },
     );
     try ctx.stdout.print("rendered : {d}\n", .{rendered});
-    try ctx.stdout.print("high     : {d} frames in the queue\n", .{stats.high_water});
+    try ctx.stdout.print("in flight: {d} peak post reservations\n", .{stats.peak_in_flight});
     try ctx.stdout.print("elapsed  : {d} ms\n", .{elapsed_ms});
     if (elapsed_ms > 0 and rendered > 0) {
         const tenths: u64 = @intCast(@as(u128, rendered) * 10_000 / @as(u64, @intCast(elapsed_ms)));

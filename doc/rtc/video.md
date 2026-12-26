@@ -230,13 +230,14 @@ duration  : 2009 ms
 produced  : 120 frames (59.7 fps)
 rendered  : 63 frames (31.4 fps)
 dropped   : 57 (oldest 57, newest 0)
-high water: 4 of 4 slots
+in flight: 4 peak post reservations (capacity 4)
 latency   : mean 56.9 ms, max 79.0 ms
 ```
 
 源 60、渲染 30 时丢一半、延迟封顶在一个队列深度内；源与渲染同为 30 时丢帧为 0。换成 `.newest` 后丢帧计数会记在 `newest` 上，最大延迟基本不变。
 
-关于时间与队列的具体取舍（为什么用单调时钟、为什么 `receive` 返回 `null` 而不返回错误），见 `../zig/cpp-to-zig.md` 的“时间与消息队列”一节。
+关于时间与队列的具体取舍（为什么用单调时钟、为什么关闭排空返回 `null` 而取消返回
+`error.Canceled`），见 `../zig/cpp-to-zig.md` 的“时间与消息队列”一节。
 
 ### 4.2 缩放模式
 

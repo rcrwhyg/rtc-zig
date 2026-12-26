@@ -299,21 +299,24 @@ defer queue.deinit();
 
 try queue.post(io, item);                    // 满了就阻塞
 try queue.tryPost(io, frame) catch |err| ... // 满了返回 error.Full，可丢帧
-while (queue.receive(io)) |item| { ... }      // close 且取空后返回 null
+while (try queue.receive(io)) |item| { ... }  // close 且取空后返回 null
 ```
 
 关键语义：
 
 | 操作 | 行为 |
 |------|------|
-| `post` | 队列满时阻塞，关闭后返回 `error.Closed` |
-| `tryPost` | 从不阻塞；满时 `error.Full` 并计入 `dropped` |
-| `receive` | 阻塞等到有元素；**关闭且取空**后返回 `null` |
+| `post` | 队列满时等待；关闭返回 `error.Closed`，任务可被取消 |
+| `tryPost` | 不等待容量；满时 `error.Full` 并计入 `dropped` |
+| `receive` | 等待元素；**关闭且取空**后返回 `null`，任务可被取消 |
 | `close` | 唤醒所有生产/消费者；已缓冲的元素仍会先送出 |
 
-注意 `receive` 在“打开但空”的队列上会一直阻塞 —— 它不是 `tryReceive`。需要轮询时用 `pending()` 先判断。
+注意 `receive` 在“打开但空”的队列上会一直等待，它不是 `tryReceive`。任务取消会传播
+`error.Canceled`，不能与关闭排空返回的 `null` 混为一谈。
 
-并发下 `pending()`、`stats()` 是瞬时快照。`outstanding` 计数器在元素**可见之前**自增，否则消费者可能提前自减导致下溢。
+并发下 `inFlight()`、`stats()` 是瞬时快照。`in_flight` 计数器在元素**可见之前**
+预留，因此包含等待容量的生产者；`peak_in_flight` 是这些预留数量的峰值，可以超过
+环形容量。`tryPost` / `tryReceive` 不等待容量或数据，但仍需要短暂获取内部队列锁。
 
 ## 12. 测试移植
 

@@ -40,9 +40,10 @@ pub const Stats = struct {
     dropped_oldest: usize = 0,
     /// Frames discarded by the `.newest` policy.
     dropped_newest: usize = 0,
-    /// Largest number of queued frames observed.
-    high_water: usize = 0,
-    /// Frames still buffered.
+    /// Largest number of reserved post calls observed, including blocked
+    /// producers. This can exceed the queue capacity.
+    peak_in_flight: usize = 0,
+    /// Accepted frames not yet received. Concurrent snapshots are approximate.
     pending: usize = 0,
 };
 
@@ -118,23 +119,28 @@ pub const RenderQueue = struct {
         }
     }
 
-    /// Blocks while the queue is full, dropping nothing. A decoder that must
-    /// not skip frames should use this: the consumer's clock then provides
-    /// backpressure instead of the producer guessing a wall-clock rate.
-    pub fn pushBlocking(self: *RenderQueue, io: std.Io, frame: Frame) Error!void {
+    /// Waits while the queue is full, dropping nothing. A decoder that must not
+    /// skip frames should use this: the consumer's clock then provides
+    /// backpressure instead of the producer guessing a wall-clock rate. On
+    /// `error.Closed` or `error.Canceled`, ownership of `frame` is released.
+    pub fn pushBlocking(self: *RenderQueue, io: std.Io, frame: Frame) (Error || std.Io.Cancelable)!void {
         self.inner.post(io, frame) catch |err| switch (err) {
             error.Closed => {
                 var rejected = frame;
                 rejected.deinit();
                 return error.Closed;
             },
+            error.Canceled => {
+                var rejected = frame;
+                rejected.deinit();
+                return error.Canceled;
+            },
         };
     }
 
-    /// Blocks until a frame is available. Returns null once closed and drained.
-    pub fn pop(self: *RenderQueue, io: std.Io) ?Frame {
-        const frame = self.inner.receive(io) orelse return null;
-        return frame;
+    /// Waits until a frame is available. Returns null once closed and drained.
+    pub fn pop(self: *RenderQueue, io: std.Io) std.Io.Cancelable!?Frame {
+        return self.inner.receive(io);
     }
 
     /// Non-blocking variant of `pop`.
@@ -146,8 +152,9 @@ pub const RenderQueue = struct {
         self.inner.close(io);
     }
 
-    pub fn len(self: *const RenderQueue) usize {
-        return self.inner.pending();
+    /// Approximate number of reserved post calls, including blocked producers.
+    pub fn inFlight(self: *const RenderQueue) usize {
+        return self.inner.inFlight();
     }
 
     pub fn stats(self: *const RenderQueue) Stats {
@@ -157,7 +164,7 @@ pub const RenderQueue = struct {
             .popped = inner_stats.received,
             .dropped_oldest = self.dropped_oldest.load(.monotonic),
             .dropped_newest = self.dropped_newest.load(.monotonic),
-            .high_water = inner_stats.high_water,
+            .peak_in_flight = inner_stats.peak_in_flight,
             .pending = inner_stats.posted -| inner_stats.received,
         };
     }
@@ -235,14 +242,14 @@ test "frames come back in order with their payload" {
     }
 
     for ([_]u8{ 1, 2, 3 }) |expected| {
-        var frame = queue.pop(io).?;
+        var frame = (try queue.pop(io)).?;
         defer frame.deinit();
         try std.testing.expectEqual(expected, frame.bytes()[0]);
     }
 
     // An open, empty queue blocks; null only means "closed and drained".
     queue.close(io);
-    try std.testing.expect(queue.pop(io) == null);
+    try std.testing.expect((try queue.pop(io)) == null);
 }
 
 test "drop-oldest keeps the newest frames" {
@@ -259,11 +266,11 @@ test "drop-oldest keeps the newest frames" {
     }
 
     // 1 was discarded to make room for 3.
-    var first = queue.pop(io).?;
+    var first = (try queue.pop(io)).?;
     defer first.deinit();
     try std.testing.expectEqual(@as(u8, 2), first.bytes()[0]);
 
-    var second = queue.pop(io).?;
+    var second = (try queue.pop(io)).?;
     defer second.deinit();
     try std.testing.expectEqual(@as(u8, 3), second.bytes()[0]);
 
@@ -286,11 +293,11 @@ test "drop-newest keeps the earliest frames" {
         try queue.push(io, try markerFrame(gpa, marker));
     }
 
-    var first = queue.pop(io).?;
+    var first = (try queue.pop(io)).?;
     defer first.deinit();
     try std.testing.expectEqual(@as(u8, 1), first.bytes()[0]);
 
-    var second = queue.pop(io).?;
+    var second = (try queue.pop(io)).?;
     defer second.deinit();
     try std.testing.expectEqual(@as(u8, 2), second.bytes()[0]);
 
@@ -333,14 +340,14 @@ test "blocking push waits for the consumer instead of dropping" {
     try time.sleepMilliseconds(io, 20);
     try std.testing.expect(!ctx.pushed.load(.acquire));
 
-    var first = queue.pop(io).?;
+    var first = (try queue.pop(io)).?;
     defer first.deinit();
     try std.testing.expectEqual(@as(u8, 1), first.bytes()[0]);
 
     thread.join();
     try std.testing.expect(ctx.pushed.load(.acquire));
 
-    var second = queue.pop(io).?;
+    var second = (try queue.pop(io)).?;
     defer second.deinit();
     try std.testing.expectEqual(@as(u8, 2), second.bytes()[0]);
 
@@ -363,11 +370,11 @@ test "closing rejects further pushes and ends the pop stream" {
     queue.close(io);
 
     // Buffered frames are still delivered.
-    var frame = queue.pop(io).?;
+    var frame = (try queue.pop(io)).?;
     defer frame.deinit();
     try std.testing.expectEqual(@as(u8, 9), frame.bytes()[0]);
 
-    try std.testing.expect(queue.pop(io) == null);
+    try std.testing.expect((try queue.pop(io)) == null);
 
     // The frame passed to a rejected push is freed by push itself.
     try std.testing.expectError(error.Closed, queue.push(io, try markerFrame(gpa, 10)));

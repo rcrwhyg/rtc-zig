@@ -129,7 +129,7 @@ pub fn run(ctx: Context) !void {
         stats.dropped_oldest,
         stats.dropped_newest,
     });
-    try ctx.stdout.print("high water: {d} of {d} slots\n", .{ stats.high_water, capacity });
+    try ctx.stdout.print("in flight: {d} peak post reservations (capacity {d})\n", .{ stats.peak_in_flight, capacity });
 
     if (rendered == 0) {
         try ctx.stdout.writeAll("latency   : n/a\n");
